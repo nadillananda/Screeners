@@ -9,15 +9,17 @@ Read the [PRD](PRD.md) first for the why.
 screeners/
 ├── crates/                    Rust workspace
 │   ├── core/                  screeners-core: types, indicators, screen logic, wire protocol. No I/O.
-│   ├── feeds/                 screeners-feeds: one adapter per exchange, turns exchange messages into MarketEvent
+│   ├── feeds/                 screeners-feeds: exchange adapters, chart history client, live candle hub
 │   ├── engine/                screeners-engine: owns live market state, publishes snapshots, builds per-client views
 │   ├── store/                 screeners-store: PostgreSQL access and SQL migrations
-│   └── server/                screeners-server: the binary. HTTP, WebSocket, config, security middleware
+│   └── server/                screeners-server: the binary. HTTP, WebSocket, candle cache, config, limits
 ├── web/                       React + TypeScript client
 │   └── src/
 │       ├── app/               App shell and layout
-│       ├── features/screener/ Screener table, filter bar, stream hook, store
-│       ├── lib/               API client, formatting, generated protocol types
+│       ├── components/        Logo, icons, menu, dialog, shared button styles
+│       ├── features/screener/ Table, controls, summary strip, store
+│       ├── features/chart/    Chart page, controller, indicators, drawing tools
+│       ├── lib/               API client, stream client, router, theme, storage, generated protocol types
 │       ├── workers/           Web Worker that owns the WebSocket
 │       └── styles/            Design tokens and global CSS
 ├── infra/
@@ -27,7 +29,9 @@ screeners/
 │   ├── PRD.md                 Product requirements
 │   ├── architecture.md        This file
 │   ├── adr/                   Architecture decision records
-│   └── research/              REA playbook and behavior notes
+│   ├── research/              REA playbook and research notes
+│   └── assets/brand/          Logo files and brand guide
+├── scripts/brand/             Logo build script
 ├── compose.yaml               Local and single-node deployment
 └── Makefile                   Common tasks
 ```
@@ -76,6 +80,39 @@ server ──► engine ──► core
 5. **UI.** A Zustand store holds the rows. The table is virtualized, so only
    visible rows render, and each cell compares its own previous value to
    decide whether to flash.
+
+## Chart data
+
+```
+ browser                         server                                  Binance
+ ───────                         ──────                                  ───────
+ GET /api/v1/candles  ───────►  CandleService ─ cache hit? ─ no ──────►  REST klines
+   (500 bars, `end` to page        3 s for the newest page,
+    back on scroll)                10 min for older pages,
+                                   8 requests in flight at most
+
+ watch_candles {pair, tf} ─────► Session ──► KlineHub.watch ─ first viewer? ─► SUBSCRIBE
+                                                 │  one shared WebSocket,       on the stream
+ candle {…, closed} ◄─────────── Session ◄──── broadcast per stream ◄────────── kline events
+ pair_row {row}     ◄─────────── Session ◄──── engine snapshot (the pair's row)
+ resync_candles     ◄─────────── Session ◄──── hub reconnected after a drop
+```
+
+- **KlineHub** (`crates/feeds/src/binance/hub.rs`) keeps one upstream
+  WebSocket for all charts. Streams are reference counted: the first viewer
+  subscribes at Binance, the last one unsubscribes. Control messages go out
+  in batches at most four times a second (Binance allows five), and a
+  subscribe that is cancelled before it is sent never goes out at all. On
+  reconnect every live stream is subscribed again and viewers get
+  `resync_candles`. The bookkeeping lives in a small `Registry` struct with
+  no I/O, so it is unit tested directly.
+- **One chart per connection.** A new `watch_candles` replaces the old one,
+  so a client never holds two streams.
+- **In the browser**, `ChartController` owns the chart library instance.
+  `useChart` loads history, pages back when fewer than 40 bars are left of
+  the view, applies live candles with `series.update`, and reloads the tail
+  after a resync. Drawings are anchored to (bar time, price), so they keep
+  their place across timeframes and when older bars are prepended.
 
 ## Why snapshots and not shared maps
 

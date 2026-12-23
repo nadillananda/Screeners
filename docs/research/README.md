@@ -4,10 +4,23 @@ How we study a feature with [REA](https://github.com/morluto/rea) and turn
 what we see into a spec. Read section 5 of the [PRD](../PRD.md) first. The
 ground rules there are not optional.
 
+## Status
+
+| Note | Topic |
+|---|---|
+| [0001](notes/0001-terms-check.md) | Terms check: TradingView is out of scope, CoinGlass may be visited as a normal user |
+| [0002](notes/0002-market-table-patterns.md) | Market table patterns that help people scan |
+| [0003](notes/0003-charting-tools.md) | Charting tools traders expect |
+| [0004](notes/0004-our-app-with-rea.md) | Our own app measured with REA |
+
+**Always start with a terms check.** The recipes below only apply to
+software whose terms allow it, and to our own app. For TradingView the
+answer is no (see note 0001 and ADR 0006).
+
 ## Before you start
 
-- Read TradingView's current Terms of Use. If they do not allow a step
-  below, skip it and work from normal use of the site.
+- Read the target's current terms of use. If they do not allow a step
+  below, skip it. If they forbid building a competing product, stop there.
 - Use your own account in your own browser. Never use someone else's login,
   shared accounts, or anything that gets around a paywall or bot check.
 - Keep all captures outside this repository, for example in
@@ -31,7 +44,8 @@ Chrome-family browser with a debugging port:
   --user-data-dir="$HOME/screeners-research/chrome-profile"
 ```
 
-Log in and open the screener page by hand.
+Open the page you want to study by hand. Our own app (for example
+`http://localhost:8080`) is always fair game.
 
 ## Session recipes
 

@@ -13,4 +13,7 @@ write a new record that replaces the old one and link the two.
 | [0002](0002-react-typescript-web.md) | React and TypeScript for the web client | Accepted |
 | [0003](0003-postgres-timescale-storage.md) | PostgreSQL with TimescaleDB for storage | Accepted |
 | [0004](0004-snapshots-and-msgpack.md) | In-memory snapshots and MessagePack over WebSocket | Accepted |
-| [0005](0005-clean-room-research.md) | Clean-room research with REA | Accepted |
+| [0005](0005-clean-room-research.md) | Clean-room research with REA | Narrowed by 0006 |
+| [0006](0006-research-scope-after-terms-check.md) | Research scope after the terms check | Accepted |
+| [0007](0007-chart-library-and-drawing-layer.md) | Chart library and our own drawing layer | Accepted |
+| [0008](0008-browser-storage-until-accounts.md) | Watchlist, drawings and chart settings in the browser | Accepted |

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft v0.1 |
+| Status | v0.2: screener, charts and sharing shipped; accounts and alerts next |
 | Owner | @nadillananda |
 | Last updated | 2026-12-23 |
 | License | MIT |
@@ -13,12 +13,16 @@ Screeners is an open-source, self-hostable crypto screener. It shows a live
 table of coins, lets you filter and sort them by price action and technical
 indicators, and keeps the numbers moving in real time without a page refresh.
 
-The product takes its cues from the screener in TradingView, which many
-traders already know. We study how that screener behaves from the outside
-using [REA](https://github.com/morluto/rea), write down what we learn in our
-own words, and then build our own version from those notes. We do not copy
-TradingView code, assets, branding or data, and the finished app never talks
-to TradingView servers. Market data comes straight from public exchange APIs.
+Any coin opens in a full chart with indicators and drawing tools, so people
+can check a setup without leaving for another app.
+
+Screeners is independent. Its features are the ones common across trading
+software, built from public definitions. We first planned to model it on
+TradingView's screener, but TradingView's terms forbid using its service to
+build a competing product, so we do not study or copy it (research note
+0001, ADR 0006). We use [REA](https://github.com/morluto/rea) on our own app,
+and look at other sites only as ordinary visitors when their terms allow it.
+Market data comes straight from public exchange APIs.
 
 ## 2. Why build this
 
@@ -70,23 +74,31 @@ page structure, scripts, network requests and the limits of what it saw. We
 use it in a two-step process so that what we learn turns into a spec, and
 only the spec reaches the code.
 
+> **Outcome of the first round (2026-12-23).** The terms check came first,
+> and TradingView's terms rule out studying it (note 0001, ADR 0006). The
+> questions in 5.2 were therefore answered from general practice, from
+> ordinary visits to CoinGlass within its terms (note 0002), from the
+> original indicator definitions (note 0003), and by measuring our own app
+> with REA (note 0004). The process below stays for software whose terms
+> allow it.
+
 ### 5.1 Ground rules
 
-- Read TradingView's Terms of Use before any session. If a step below is not
-  allowed by those terms, skip it and fall back to normal use of the site and
-  public documentation.
+- Read the target's terms of use before any session. If a step below is not
+  allowed by those terms, skip it. If the terms forbid building a competing
+  product from it, do not study it at all (TradingView is in that group).
 - Follow REA's [DISCLAIMER](https://github.com/morluto/rea/blob/main/DISCLAIMER.md).
   No bypassing logins, paywalls, bot protection or rate limits.
-- Only observe pages you can open with your own account in your own browser.
+- Only observe pages you can open yourself in your own browser.
 - Never commit raw captures, HAR files, script sources or screenshots of
-  TradingView to this repository. They stay on the researcher's machine.
+  other products to this repository. They stay on the researcher's machine.
 - The output of research is a behavior note written in plain words, saved in
-  `docs/research/notes/`. Notes describe what a feature does, not how
-  TradingView's code does it.
+  `docs/research/notes/`. Notes describe general patterns, not how another
+  product's code works.
 - People who write a research note do not also implement that feature in the
   same pull request. A second person builds from the note.
-- The product must never call TradingView endpoints, load its scripts or reuse
-  its data feeds.
+- The product never calls another product's private endpoints, loads its
+  scripts or reuses its data.
 
 ### 5.2 What we want to learn
 
@@ -144,6 +156,9 @@ Priorities: **P0** must ship in the MVP, **P1** ships in 1.0, **P2** after 1.0.
 
 ### F3. Columns (P1)
 
+Status: partly shipped. Columns can be hidden and shown from a menu, with
+plain-language help on each header; reorder and resize are next.
+
 - Pick, reorder and resize columns. Layout is saved with the screen.
 - Indicator settings are part of the column (for example RSI length 14 or 7,
   timeframe 1h or 4h).
@@ -157,19 +172,48 @@ Top gainers, Top losers, Volume spike (relative volume > 3), Oversold
 
 ### F5. Saved and shared screens (P1)
 
+Status: shipped. The Share button saves the screen and copies a `?s=<slug>`
+link; opening it shows the screen with a "Shared" tag.
+
 - Save a screen (filters, sort, columns) with a name.
 - Every saved screen gets a short link. Opening the link shows the same
   screen, read-only, even without an account.
 - Anonymous users can keep screens in the browser. Signing in moves them to
   the server.
 
-### F6. Coin detail panel (P1)
+### F6. Coin chart (P1)
 
-- Clicking a row opens a side panel with a candlestick chart (1m to 1d), the
-  key stats and the indicator values behind each column.
-- Keyboard: arrow keys move between rows, Enter opens the panel, Esc closes.
+Status: shipped. Built on Lightweight Charts with our own drawing layer
+(ADR 0007). Requirements from research note 0003.
+
+- Clicking a row, pressing Enter on it, or a summary-strip link opens a
+  full chart page at `?chart=<pair>&tf=<interval>`. Back returns to the
+  screener. A side list shows the current screen and finds any pair.
+- Header: live price, 24h change, volume, RSI, watchlist star, and a "feed
+  paused" tag when the exchange feed is down.
+- Timeframes 1m, 5m, 15m, 30m, 1h, 4h, 1D, 1W. Chart types: candles, hollow
+  candles, OHLC bars, line, area, Heikin Ashi. Scales: linear, log, percent.
+- Indicators with settings, visibility and removal from the legend:
+  volume, SMA, EMA, WMA, Bollinger Bands, VWAP, Parabolic SAR on the price
+  pane; RSI, MACD, Stochastic, ATR, OBV, CCI in their own panes. Defaults:
+  volume, EMA 20, EMA 50.
+- Drawing tools: trend line, ray, extended line, horizontal line, horizontal
+  ray, vertical line, parallel channel, rectangle, Fibonacci retracement,
+  measure, long position, short position, text note.
+- Drawing workflow: click-click or press-drag-release to place, magnet
+  snapping to OHLC, select, move and resize with handles, color and width,
+  lock one or all, hide all, remove all, undo and redo. Drawings are stored
+  per coin as (bar time, price) and appear on every timeframe.
+- Live candles while the chart is open; older history loads on scroll; gaps
+  reload after a reconnect. The chart can be saved as a PNG and shown full
+  screen.
+- Keyboard: Esc cancels or deselects, Delete removes, Ctrl or Cmd+Z undoes,
+  Shift+Ctrl or Cmd+Z redoes, T H R F M N pick common tools. Arrow keys move
+  between table rows.
 
 ### F7. Watchlists (P1)
+
+Status: shipped, stored in the browser until accounts exist (ADR 0008).
 
 - Star a coin to add it to a watchlist. A watchlist can be used as a filter.
 
@@ -258,6 +302,7 @@ Each choice below has an Architecture Decision Record in `docs/adr/`.
 | Stream decoding | **Web Worker** | MessagePack decoding and row merging happen off the main thread |
 | Charts (F6) | **Lightweight Charts** (Apache-2.0) | Small canvas library. We keep its attribution notice as its license requires |
 | Styling | **CSS Modules + CSS custom properties** | No runtime cost, design tokens in one file, dark and light themes |
+| Chart drawings and indicators | **Own drawing layer** (one series primitive) and **TypeScript indicator math** tested against the Rust reference values | Full control over tools and behavior; chart and table agree |
 | Auth | **Passkeys (webauthn-rs)**, sessions in `HttpOnly` cookies | No passwords to leak |
 | Reverse proxy and TLS | **Caddy** | Automatic HTTPS, HTTP/2 and HTTP/3, small config |
 | Packaging | **Docker** multi-stage builds, distroless runtime images | Small images with no shell or package manager |
@@ -296,6 +341,7 @@ Details, crate boundaries and the folder layout are in
 | GET | `/readyz` | Feeds connected and database reachable |
 | GET | `/api/v1/symbols` | All tracked pairs with exchange and quote asset |
 | GET | `/api/v1/presets` | Built-in screens |
+| GET | `/api/v1/candles?pair=&interval=&limit=&end=` | Chart history, newest page cached for 3 s, older pages for 10 min |
 | POST | `/api/v1/screens` | Save a screen, returns it with its share `slug` |
 | GET | `/api/v1/screens/{slug}` | Load a saved screen |
 
@@ -304,10 +350,15 @@ Details, crate boundaries and the folder layout are in
 Binary MessagePack frames. JSON text frames are accepted in development
 builds for debugging.
 
-Client to server: `subscribe { screen }`, `unsubscribe`, `ping`.
+Client to server: `subscribe { screen }`, `unsubscribe`,
+`watch_candles { pair_id, interval }`, `unwatch_candles`, `ping`. A screen
+can include watchlist `ids` and a `search` text.
 
 Server to client: `snapshot { seq, total, rows }` on subscribe,
 `delta { seq, total, order?, upserts, removed }` after that,
+`candle { pair_id, interval, candle, closed }` and `pair_row { row }` for
+the open chart, `resync_candles` after an upstream gap,
+`summary { summary }` on connect and at most every 2 s,
 `error { code, message }` and `pong`.
 
 Every message type is defined once in `screeners-core::protocol` and the
@@ -365,11 +416,11 @@ Backups: daily `pg_dump` in the reference deployment, documented in
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| M0 Research | REA notes for table, filters, update model, sharing | Five merged research notes, reviewed by someone who did not write them |
-| M1 Data pipeline | Binance adapter, engine, indicators, `/ws` snapshots | 500 pairs live, indicator tests pass, p95 engine tick under 5 ms |
-| M2 Screener UI (MVP) | F1, F2, F4 | Usable public demo, 60 fps scroll with 2,000 rows |
-| M3 Persistence | Postgres, saved screens, share links, columns (F3, F5) | Screens survive restarts, links open without login |
-| M4 Accounts and detail | Passkeys, watchlists, coin panel (F6 to F8) | Security review checklist complete |
+| M0 Research | Terms check and research notes | Done: notes 0001 to 0004 |
+| M1 Data pipeline | Binance adapter, engine, indicators, `/ws` snapshots | Done |
+| M2 Screener UI (MVP) | F1, F2, F4, summary strip, search, tabs | Done |
+| M3 Persistence | Postgres, saved screens, share links, columns (F3, F5) | Mostly done: column reorder and resize left |
+| M4 Accounts and chart | Chart (F6) and watchlists (F7) done; passkeys (F8) next | Security review checklist complete |
 | M5 1.0 | Four more exchanges, multi-timeframe, hardening | Load test at 5,000 clients, docs complete |
 | Later | Alerts, merged multi-exchange rows, WASM previews | |
 
@@ -385,7 +436,7 @@ Backups: daily `pg_dump` in the reference deployment, documented in
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Research drifts into copying | Legal trouble, project takedown | Clean-room rules in section 5, no raw captures in git, separate note writer and implementer |
+| Research drifts into copying | Legal trouble, project takedown | Terms check before any research, clean-room rules in section 5, no raw captures in git; TradingView excluded (ADR 0006) |
 | Exchange rate limits or IP bans | Missing data | Stay under 50% of published limits, one shared connection per stream, backoff with jitter |
 | Exchange API changes | Broken feed | Adapter contract tests with recorded fixtures, stale-row display instead of silent gaps |
 | Indicator values differ from other platforms | Users lose trust | Document every formula, test against reference values, show the settings used in the column header |
@@ -405,6 +456,6 @@ Backups: daily `pg_dump` in the reference deployment, documented in
 ## 19. Legal note
 
 Screeners is an independent project. It is not affiliated with, endorsed by
-or connected to TradingView, Inc. "TradingView" is a trademark of its owner
-and is used here only to describe the product we studied. See
-[DISCLAIMER.md](../DISCLAIMER.md).
+or connected to TradingView, Inc. or any other trading platform. Names of
+other products appear only to record facts, such as whose terms we checked.
+See [DISCLAIMER.md](../DISCLAIMER.md).
