@@ -3,7 +3,7 @@ import { Dialog } from '../../components/Dialog'
 import { icons } from '../../components/icons'
 import ui from '../../components/ui.module.css'
 import type { Me } from '../../lib/api'
-import { passkeyErrorMessage, passkeysSupported } from '../../lib/passkeys'
+import { passkeyBlocker, passkeyErrorMessage } from '../../lib/passkeys'
 import { showToast } from '../../lib/toast'
 import styles from './Account.module.css'
 import { useAccountStore } from './store'
@@ -18,7 +18,7 @@ export function SignInDialog({ mode }: { mode: 'signIn' | 'signUp' }) {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const supported = passkeysSupported()
+  const blocker = passkeyBlocker()
 
   const run = async (ceremony: () => Promise<Me>, welcome: (me: Me) => string) => {
     setBusy(true)
@@ -51,11 +51,8 @@ export function SignInDialog({ mode }: { mode: 'signIn' | 'signUp' }) {
     <Dialog title={mode === 'signUp' ? 'Create an account' : 'Sign in'} onClose={close}>
       {reason && <p className={styles.reason}>{reason}</p>}
 
-      {!supported ? (
-        <p className={styles.lead}>
-          This browser cannot use passkeys. A recent Chrome, Edge, Safari or Firefox can, and so can
-          most phones.
-        </p>
+      {blocker ? (
+        <p className={styles.lead}>{blocker}</p>
       ) : mode === 'signIn' ? (
         <div className={styles.stack}>
           <p className={styles.lead}>

@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   assertionJSON,
   creationOptions,
   deviceLabel,
   fromBase64Url,
+  passkeyBlocker,
   registrationJSON,
   requestOptions,
   toBase64Url,
@@ -116,5 +117,18 @@ describe('device labels', () => {
       deviceLabel('Mozilla/5.0 (Windows NT 10.0; rv:140.0) Gecko/20100101 Firefox/140.0'),
     ).toBe('Firefox on Windows')
     expect(deviceLabel('curl/8')).toBe('Passkey on this device')
+  })
+})
+
+describe('when passkeys cannot work', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('names an insecure page before blaming the browser', () => {
+    vi.stubGlobal('window', { isSecureContext: false })
+    expect(passkeyBlocker()).toMatch(/secure page/)
+    vi.stubGlobal('window', { isSecureContext: true })
+    expect(passkeyBlocker()).toMatch(/cannot use passkeys/)
   })
 })

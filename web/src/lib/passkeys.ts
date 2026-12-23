@@ -104,12 +104,23 @@ export function assertionJSON(cred: PublicKeyCredential) {
   }
 }
 
-export function passkeysSupported(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.PublicKeyCredential === 'function' &&
-    typeof navigator.credentials?.create === 'function'
-  )
+/**
+ * Why passkeys cannot work on this page, or `null` when they can. Browsers
+ * hide the WebAuthn API on plain http pages other than localhost, which
+ * self-hosters on a LAN address run into first.
+ */
+export function passkeyBlocker(): string | null {
+  if (typeof window === 'undefined') return 'Passkeys need a browser.'
+  if (!window.isSecureContext) {
+    return 'Passkeys only work on a secure page. Open this site over https, or on localhost while developing.'
+  }
+  if (
+    typeof window.PublicKeyCredential !== 'function' ||
+    typeof navigator.credentials?.create !== 'function'
+  ) {
+    return 'This browser cannot use passkeys. A recent Chrome, Edge, Safari or Firefox can, and so can most phones.'
+  }
+  return null
 }
 
 function isPublicKey(c: Credential | null): c is PublicKeyCredential {
@@ -143,7 +154,7 @@ export function passkeyErrorMessage(err: unknown): string {
     case 'InvalidStateError':
       return 'This device already holds a passkey for this account.'
     case 'SecurityError':
-      return 'Passkeys need a secure page (https, or localhost while developing).'
+      return "This page's address does not match the one the server expects (PUBLIC_URL), or the page is not on https."
     case 'NotSupportedError':
       return 'This device cannot make a passkey. Try your phone or a security key.'
   }

@@ -245,10 +245,14 @@ for when no tab is open is still to do.
 ### F10. Multiple exchanges (P1 / P2)
 
 Status: OKX, Bybit and Kraken spot adapters are built on one shared design
-(ADR 0009) and tested against recorded messages. They are off by default
-until a scheduled live check has passed against each exchange; turn them on
-with `EXCHANGES`. Coinbase needs candles built from trades and is not done.
-Rows show their exchange, and the screener can filter by exchange.
+(ADR 0009) and tested against recorded messages. OKX and Kraken also passed
+the live check against the real exchanges on 2026-12-23. Bybit refuses
+requests from US addresses, where GitHub's runners are, so it has only been
+checked against recorded messages so far. All three are off by default,
+since each adds about 800 pairs and its own connections and some regions
+block some exchanges; turn them on with `EXCHANGES`. Coinbase needs candles
+built from trades and is not done. Rows show their exchange, and the
+screener can filter by exchange.
 
 - MVP: Binance spot.
 - 1.0: add Coinbase Exchange, Kraken, OKX and Bybit spot through the same
@@ -467,7 +471,7 @@ Backups: daily `pg_dump` in the reference deployment, documented in
 | M2 Screener UI (MVP) | F1, F2, F4, summary strip, search, tabs | Done |
 | M3 Persistence | Postgres, saved screens, share links, columns (F3, F5), candle storage | Done |
 | M4 Accounts and chart | Chart (F6), watchlists (F7), passkeys and sync (F8), alerts (F9) | Done: passkey, sync and alert flows tested end to end in a browser |
-| M5 1.0 | More exchanges (OKX, Bybit, Kraken built; Coinbase left), multi-timeframe, hardening | Live check green for each exchange, load test at 5,000 clients, docs complete |
+| M5 1.0 | More exchanges (OKX and Kraken pass the live check, Bybit needs a non-US runner, Coinbase left), multi-timeframe, hardening | Live check green for each exchange, load test at 5,000 clients, docs complete |
 | Later | Web Push alerts, email sign-in fallback, merged multi-exchange rows, WASM previews | |
 
 ## 16. How we measure success

@@ -75,8 +75,9 @@ services:
     depends_on:
       - server
 
-  # Not used by the server yet. Planned for sessions, rate-limit counters and
-  # fan-out between server nodes (PRD milestone M3+).
+  # Not used by the server yet. Planned for rate-limit counters and fan-out
+  # between server nodes once there is more than one. Sessions live in
+  # PostgreSQL (ADR 0010).
   # Start with: docker compose --profile cluster up
   valkey:
     <<: *hardened
