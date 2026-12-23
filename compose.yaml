@@ -1,0 +1,92 @@
+# Local development and single-node deployment.
+#   cp .env.example .env   # then set POSTGRES_PASSWORD
+#   docker compose up --build
+# Open http://localhost:8080
+
+name: screeners
+
+x-hardened: &hardened
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  db:
+    image: timescale/timescaledb:latest-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: screeners
+      POSTGRES_DB: screeners
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    # Bound to localhost only, so `cargo run` on the host can reach it.
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U screeners -d screeners"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  server:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: infra/docker/server.Dockerfile
+    read_only: true
+    environment:
+      DATABASE_URL: postgres://screeners:${POSTGRES_PASSWORD}@db:5432/screeners
+      TRUST_PROXY: "true"
+      LOG_FORMAT: json
+      RUST_LOG: ${RUST_LOG:-info}
+      QUOTE_ASSETS: ${QUOTE_ASSETS:-USDT,USDC}
+      TRACK_TOP_N: ${TRACK_TOP_N:-200}
+      CANDLE_INTERVAL: ${CANDLE_INTERVAL:-1h}
+      BINANCE_REST_URL: ${BINANCE_REST_URL:-https://data-api.binance.vision}
+      BINANCE_WS_URL: ${BINANCE_WS_URL:-wss://data-stream.binance.vision}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: infra/docker/web.Dockerfile
+    read_only: true
+    cap_add:
+      - NET_BIND_SERVICE
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    tmpfs:
+      - /tmp
+    depends_on:
+      - server
+
+  # Not used by the server yet. Planned for sessions, rate-limit counters and
+  # fan-out between server nodes (PRD milestone M3+).
+  # Start with: docker compose --profile cluster up
+  valkey:
+    <<: *hardened
+    profiles: ["cluster"]
+    image: valkey/valkey:8-alpine
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    read_only: true
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

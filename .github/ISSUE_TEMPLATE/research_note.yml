@@ -1,0 +1,30 @@
+name: Research topic
+description: Propose a behavior to study with REA.
+labels: [research]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read the clean-room rules in docs/research/README.md first.
+        Do not attach captures, HAR files, scripts or screenshots of other products here.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What behavior do we want to understand?
+    validations:
+      required: true
+  - type: textarea
+    id: tools
+    attributes:
+      label: Planned REA tools
+      placeholder: inspect_web_page, observe_web_session, ...
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Ground rules
+      options:
+        - label: I have read the target site's terms of use and this research fits within them.
+          required: true
+        - label: I will commit only a written note, never raw captures.
+          required: true

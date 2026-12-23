@@ -1,0 +1,35 @@
+# SITE_ADDRESS defaults to plain HTTP on :8080 for local use.
+# Set it to a domain (e.g. screeners.example.com) and Caddy gets a TLS
+# certificate on its own. See infra/README.md.
+{
+	admin off
+}
+
+{$SITE_ADDRESS::8080} {
+	encode zstd gzip
+
+	# "?" sets a header only if the backend did not, so API responses keep
+	# their own stricter values.
+	header {
+		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		?X-Content-Type-Options "nosniff"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+
+	@backend path /api/* /ws /healthz /readyz
+	handle @backend {
+		reverse_proxy {$UPSTREAM:server:8080}
+	}
+
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}

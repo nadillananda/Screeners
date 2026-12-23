@@ -1,0 +1,35 @@
+name: Bug report
+description: Something is broken or wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the screener
+        2. Add filter RSI 14 < 30
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+  - type: input
+    id: env
+    attributes:
+      label: Browser and OS
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Server logs or browser console output, if any.
+      render: text

@@ -1,0 +1,146 @@
+.scroller {
+  position: relative;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.table {
+  display: block;
+  min-width: 860px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1.4fr) repeat(8, minmax(84px, 1fr));
+  height: 32px;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+
+.head {
+  display: block;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-raised);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.body {
+  display: block;
+  position: relative;
+}
+
+.body .row {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+}
+
+.body .row:hover {
+  background: var(--bg-hover);
+}
+
+.cell,
+.headerCell {
+  padding-block: 0;
+  padding-inline: var(--space-3);
+  text-align: end;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: inherit;
+}
+
+/* Symbol column: left aligned and pinned while scrolling sideways. */
+.cell:first-child,
+.headerCell:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  text-align: start;
+  background: inherit;
+}
+
+.body .cell:first-child {
+  background: var(--bg);
+}
+
+.body .row:hover .cell:first-child {
+  background: var(--bg-hover);
+}
+
+.sortButton {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sortButton:hover {
+  color: var(--text);
+}
+
+.sortMark {
+  min-width: 0.8em;
+  font-size: 0.7em;
+}
+
+.symbol {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.base {
+  font-weight: 600;
+}
+
+.quote {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.up {
+  color: var(--up);
+}
+
+.down {
+  color: var(--down);
+}
+
+.flashUp,
+.flashDown {
+  border-radius: var(--radius-sm);
+  transition: background-color var(--flash-ms) ease-out;
+}
+
+.flashUp {
+  background: var(--up-bg);
+}
+
+.flashDown {
+  background: var(--down-bg);
+}
+
+.stale {
+  opacity: 0.5;
+}
+
+.empty {
+  padding: var(--space-6);
+  color: var(--text-muted);
+  text-align: center;
+}

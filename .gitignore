@@ -1,0 +1,27 @@
+# Rust
+/target/
+
+# Node
+node_modules/
+web/dist/
+*.tsbuildinfo
+
+# Env and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Research captures must never be committed (see docs/research/README.md)
+*.har
+*.saz
+*.pcap
+*.pcapng
+research-captures/
+
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store

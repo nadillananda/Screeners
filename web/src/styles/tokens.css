@@ -1,0 +1,81 @@
+/*
+ * Design tokens. Every color, size and font in the app comes from here.
+ * Dark is the default; light follows the OS unless data-theme is set.
+ * data-palette="cb" swaps up/down colors for a colorblind-safe pair.
+ */
+:root {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.125rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --row-height: 32px;
+  --flash-ms: 600ms;
+
+  --bg: #0b1016;
+  --bg-raised: #121a23;
+  --bg-hover: #18222e;
+  --border: #223041;
+  --text: #e6edf3;
+  --text-muted: #8b9bb0;
+  --accent: #4c9dff;
+  --focus: #7cb7ff;
+
+  --up: #35c98a;
+  --down: #f2646f;
+  --up-bg: rgb(53 201 138 / 18%);
+  --down-bg: rgb(242 100 111 / 18%);
+  --warn: #e3b341;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f7f9fb;
+    --bg-raised: #ffffff;
+    --bg-hover: #eef2f6;
+    --border: #d8e0e8;
+    --text: #18202a;
+    --text-muted: #5b6b7e;
+    --accent: #1f6fd6;
+    --focus: #1f6fd6;
+    --up: #138a57;
+    --down: #cc2f3c;
+    --up-bg: rgb(19 138 87 / 14%);
+    --down-bg: rgb(204 47 60 / 14%);
+    --warn: #9a6b00;
+  }
+}
+
+:root[data-theme="light"] {
+  --bg: #f7f9fb;
+  --bg-raised: #ffffff;
+  --bg-hover: #eef2f6;
+  --border: #d8e0e8;
+  --text: #18202a;
+  --text-muted: #5b6b7e;
+  --accent: #1f6fd6;
+  --focus: #1f6fd6;
+  --up: #138a57;
+  --down: #cc2f3c;
+  --up-bg: rgb(19 138 87 / 14%);
+  --down-bg: rgb(204 47 60 / 14%);
+  --warn: #9a6b00;
+}
+
+:root[data-palette="cb"] {
+  --up: #3b8eea;
+  --down: #f0a030;
+  --up-bg: rgb(59 142 234 / 18%);
+  --down-bg: rgb(240 160 48 / 18%);
+}

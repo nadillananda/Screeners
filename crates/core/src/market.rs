@@ -1,0 +1,206 @@
+//! Exchange-neutral market data types.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum Exchange {
+    Binance,
+    Coinbase,
+    Kraken,
+    Okx,
+    Bybit,
+}
+
+impl Exchange {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Binance => "binance",
+            Self::Coinbase => "coinbase",
+            Self::Kraken => "kraken",
+            Self::Okx => "okx",
+            Self::Bybit => "bybit",
+        }
+    }
+}
+
+impl fmt::Display for Exchange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A tradable spot pair on one exchange.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Pair {
+    pub exchange: Exchange,
+    pub base: String,
+    pub quote: String,
+    /// The symbol exactly as the exchange spells it, e.g. `BTCUSDT`.
+    pub native: String,
+}
+
+impl Pair {
+    /// Stable id used across the app, e.g. `binance:BTC-USDT`.
+    pub fn id(&self) -> String {
+        format!("{}:{}-{}", self.exchange, self.base, self.quote)
+    }
+}
+
+/// Candle timeframe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Interval {
+    #[serde(rename = "1m")]
+    M1,
+    #[serde(rename = "5m")]
+    M5,
+    #[serde(rename = "15m")]
+    M15,
+    #[serde(rename = "1h")]
+    H1,
+    #[serde(rename = "4h")]
+    H4,
+    #[serde(rename = "1d")]
+    D1,
+}
+
+impl Interval {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::M1 => "1m",
+            Self::M5 => "5m",
+            Self::M15 => "15m",
+            Self::H1 => "1h",
+            Self::H4 => "4h",
+            Self::D1 => "1d",
+        }
+    }
+
+    pub fn millis(self) -> i64 {
+        const MIN: i64 = 60_000;
+        match self {
+            Self::M1 => MIN,
+            Self::M5 => 5 * MIN,
+            Self::M15 => 15 * MIN,
+            Self::H1 => 60 * MIN,
+            Self::H4 => 240 * MIN,
+            Self::D1 => 1_440 * MIN,
+        }
+    }
+}
+
+impl std::str::FromStr for Interval {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s {
+            "1m" => Self::M1,
+            "5m" => Self::M5,
+            "15m" => Self::M15,
+            "1h" => Self::H1,
+            "4h" => Self::H4,
+            "1d" => Self::D1,
+            other => return Err(format!("unknown interval `{other}`")),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Candle {
+    /// Bar open time, Unix milliseconds.
+    pub open_time: i64,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub close: f64,
+    /// Volume in the base asset.
+    pub volume: f64,
+}
+
+/// Rolling 24 hour statistics for a pair.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Ticker {
+    pub last: f64,
+    pub open_24h: f64,
+    pub high_24h: f64,
+    pub low_24h: f64,
+    pub base_volume_24h: f64,
+    pub quote_volume_24h: f64,
+    /// Exchange event time, Unix milliseconds.
+    pub event_time: i64,
+}
+
+impl Ticker {
+    pub fn change_pct(&self) -> f64 {
+        if self.open_24h == 0.0 { 0.0 } else { (self.last - self.open_24h) / self.open_24h * 100.0 }
+    }
+}
+
+/// Everything a feed can tell the engine.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MarketEvent {
+    /// Pairs the feed will report on. Sent once per (re)connect.
+    Listing(Vec<Pair>),
+    Ticker {
+        pair_id: String,
+        ticker: Ticker,
+    },
+    /// A live candle update. `closed` is true for the final update of a bar.
+    Candle {
+        pair_id: String,
+        candle: Candle,
+        closed: bool,
+    },
+    /// Closed historical candles, oldest first.
+    Backfill {
+        pair_id: String,
+        candles: Vec<Candle>,
+    },
+    Status {
+        exchange: Exchange,
+        connected: bool,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pair_id_is_stable() {
+        let pair = Pair {
+            exchange: Exchange::Binance,
+            base: "BTC".into(),
+            quote: "USDT".into(),
+            native: "BTCUSDT".into(),
+        };
+        assert_eq!(pair.id(), "binance:BTC-USDT");
+    }
+
+    #[test]
+    fn interval_round_trips() {
+        for iv in [Interval::M1, Interval::M15, Interval::H4, Interval::D1] {
+            assert_eq!(iv.as_str().parse::<Interval>(), Ok(iv));
+        }
+    }
+
+    #[test]
+    fn change_pct_handles_zero_open() {
+        let t = Ticker {
+            last: 10.0,
+            open_24h: 0.0,
+            high_24h: 0.0,
+            low_24h: 0.0,
+            base_volume_24h: 0.0,
+            quote_volume_24h: 0.0,
+            event_time: 0,
+        };
+        assert_eq!(t.change_pct(), 0.0);
+    }
+}

@@ -1,0 +1,10 @@
+target
+**/node_modules
+web/dist
+.git
+.github
+docs
+.env
+.env.*
+*.har
+*.saz
