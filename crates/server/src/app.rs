@@ -5,7 +5,6 @@ use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::routing::{get, post};
 use axum::{Router, middleware};
 use screeners_engine::Snapshot;
-use screeners_feeds::binance::KlineHub;
 use screeners_store::Store;
 use tokio::sync::watch;
 use tower::ServiceBuilder;
@@ -16,12 +15,17 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
-use crate::candles::CandleService;
+use crate::alerts::Alerts;
+use crate::auth::Auth;
+use crate::candles::Charts;
 use crate::config::Config;
 use crate::net::{self, ConnLimiter, RateLimiter};
-use crate::routes::{candles, health, market, screens, stream};
+use crate::routes::{alerts, auth, candles, health, market, me, screens, stream};
 
-const MAX_BODY_BYTES: usize = 32 * 1024;
+/// Synced drawings for one coin are the largest bodies.
+const MAX_BODY_BYTES: usize = 64 * 1024;
+/// Sign-up and sign-in attempts per IP per minute.
+const AUTH_PER_MINUTE: u32 = 20;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
@@ -29,10 +33,14 @@ pub struct AppState {
     pub cfg: Arc<Config>,
     pub snapshots: watch::Receiver<Arc<Snapshot>>,
     pub store: Option<Store>,
-    /// Chart history and live candles. `None` when no feed is enabled.
-    pub candles: Option<Arc<CandleService>>,
-    pub hub: Option<KlineHub>,
+    /// Chart history and live candles. `None` when no exchange is enabled.
+    pub charts: Option<Arc<Charts>>,
+    /// Passkey accounts. `None` without a database.
+    pub auth: Option<Arc<Auth>>,
+    /// Alert engine. `None` without a database.
+    pub alerts: Option<Arc<Alerts>>,
     pub api_limiter: Arc<RateLimiter>,
+    pub auth_limiter: Arc<RateLimiter>,
     pub ws_limiter: Arc<ConnLimiter>,
 }
 
@@ -41,15 +49,15 @@ impl AppState {
         cfg: Config,
         snapshots: watch::Receiver<Arc<Snapshot>>,
         store: Option<Store>,
-        charts: Option<(CandleService, KlineHub)>,
+        charts: Option<Arc<Charts>>,
+        auth: Option<Arc<Auth>>,
+        alerts: Option<Arc<Alerts>>,
     ) -> Self {
-        let (candles, hub) = match charts {
-            Some((service, hub)) => (Some(Arc::new(service)), Some(hub)),
-            None => (None, None),
-        };
         Self {
-            candles,
-            hub,
+            charts,
+            auth,
+            alerts,
+            auth_limiter: Arc::new(RateLimiter::new(AUTH_PER_MINUTE, Duration::from_secs(60))),
             api_limiter: Arc::new(RateLimiter::new(
                 cfg.api_requests_per_minute,
                 Duration::from_secs(60),
@@ -69,6 +77,20 @@ pub fn router(state: AppState) -> Router {
         .route("/candles", get(candles::list))
         .route("/screens", post(screens::create))
         .route("/screens/{slug}", get(screens::get))
+        .nest("/auth", auth_routes(&state))
+        .route("/me", get(me::get).patch(me::rename).delete(me::delete))
+        .route("/me/sign-out-everywhere", post(me::sign_out_everywhere))
+        .route("/me/passkeys/start", post(me::passkey_start))
+        .route("/me/passkeys/finish", post(me::passkey_finish))
+        .route("/me/passkeys/{id}", axum::routing::delete(me::passkey_delete))
+        .route("/me/data", get(me::data_keys))
+        .route("/me/data/{key}", get(me::data_get).put(me::data_put).delete(me::data_delete))
+        .route("/me/screens", get(me::screens))
+        .route("/me/screens/{slug}", axum::routing::delete(me::screen_delete))
+        .route("/me/alerts", get(alerts::list).post(alerts::create))
+        .route("/me/alerts/events", get(alerts::events))
+        .route("/me/alerts/{id}", axum::routing::patch(alerts::update).delete(alerts::delete))
+        .layer(middleware::from_fn_with_state(state.clone(), net::same_origin_writes))
         .layer(middleware::from_fn_with_state(state.clone(), net::rate_limit))
         // JSON only. Kept off `/ws` so the upgrade response is never wrapped.
         .layer(CompressionLayer::new());
@@ -109,6 +131,16 @@ pub fn router(state: AppState) -> Router {
         )
         .layer(cors)
         .with_state(state)
+}
+
+fn auth_routes(state: &AppState) -> Router<AppState> {
+    Router::new()
+        .route("/register/start", post(auth::register_start))
+        .route("/register/finish", post(auth::register_finish))
+        .route("/login/start", post(auth::login_start))
+        .route("/login/finish", post(auth::login_finish))
+        .route("/logout", post(auth::logout))
+        .layer(middleware::from_fn_with_state(state.clone(), net::auth_rate_limit))
 }
 
 fn security_header(name: HeaderName, value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {

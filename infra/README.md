@@ -11,7 +11,13 @@ front, the Rust server, and PostgreSQL with TimescaleDB.
    ```bash
    POSTGRES_PASSWORD=<long random letters and digits>
    SITE_ADDRESS=screeners.example.com
+   PUBLIC_URL=https://screeners.example.com
    ```
+
+   `PUBLIC_URL` must be the exact address people open. Passkeys are bound
+   to that host name, so changing the domain later means users have to make
+   new passkeys. With an https address the session cookie is also marked
+   `Secure`.
 
 3. Publish ports 80 and 443 for the `web` service instead of 8080. A
    `compose.override.yaml` keeps your change out of git:
@@ -39,6 +45,9 @@ Caddy gets and renews the certificate on its own and stores it in the
   public server if you do not need host access.
 - The server trusts `X-Forwarded-For` only because Caddy sits in front of it
   (`TRUST_PROXY=true`). Turn that off if you expose the server directly.
+- State-changing API calls must come from the site's own origin, sign-up
+  and sign-in have a stricter per-IP limit, and alert webhooks can only
+  reach public https addresses.
 
 ## Backups
 

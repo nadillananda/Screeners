@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { icons } from '../../components/icons'
 import ui from '../../components/ui.module.css'
+import { exchangeName } from '../../lib/exchanges'
 import { formatPct, formatPrice } from '../../lib/format'
+import type { Exchange } from '../../lib/protocol/Exchange'
 import { useScreenerStore } from '../screener/store'
 import styles from './Chart.module.css'
 
 interface SymbolInfo {
   id: string
+  exchange: Exchange
   base: string
   quote: string
 }
@@ -68,6 +71,7 @@ export function SymbolPanel({
                 <span>
                   <b>{s.base}</b>/{s.quote}
                 </span>
+                <span className={styles.panelExchange}>{exchangeName(s.exchange)}</span>
               </button>
             </li>
           ))}

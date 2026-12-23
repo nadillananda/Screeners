@@ -16,4 +16,8 @@ write a new record that replaces the old one and link the two.
 | [0005](0005-clean-room-research.md) | Clean-room research with REA | Narrowed by 0006 |
 | [0006](0006-research-scope-after-terms-check.md) | Research scope after the terms check | Accepted |
 | [0007](0007-chart-library-and-drawing-layer.md) | Chart library and our own drawing layer | Accepted |
-| [0008](0008-browser-storage-until-accounts.md) | Watchlist, drawings and chart settings in the browser | Accepted |
+| [0008](0008-browser-storage-until-accounts.md) | Watchlist, drawings and chart settings in the browser | Extended by 0010 |
+| [0009](0009-multi-exchange-feeds.md) | One feed design for every exchange | Accepted |
+| [0010](0010-passkey-accounts.md) | Passkey accounts and cookie sessions | Accepted |
+| [0011](0011-alerts-and-webhooks.md) | Alerts evaluated on the server, with signed webhooks | Accepted |
+| [0012](0012-candle-storage.md) | Store closed candles and serve charts from them as a fallback | Accepted |

@@ -9,17 +9,19 @@ Read the [PRD](PRD.md) first for the why.
 screeners/
 ├── crates/                    Rust workspace
 │   ├── core/                  screeners-core: types, indicators, screen logic, wire protocol. No I/O.
-│   ├── feeds/                 screeners-feeds: exchange adapters, chart history client, live candle hub
+│   ├── feeds/                 screeners-feeds: shared spot runner, one adapter per exchange, live candle hub
 │   ├── engine/                screeners-engine: owns live market state, publishes snapshots, builds per-client views
 │   ├── store/                 screeners-store: PostgreSQL access and SQL migrations
-│   └── server/                screeners-server: the binary. HTTP, WebSocket, candle cache, config, limits
+│   └── server/                screeners-server: the binary. HTTP, WebSocket, passkeys, alerts, candle cache and writer
 ├── web/                       React + TypeScript client
 │   └── src/
 │       ├── app/               App shell and layout
 │       ├── components/        Logo, icons, menu, dialog, shared button styles
-│       ├── features/screener/ Table, controls, summary strip, store
-│       ├── features/chart/    Chart page, controller, indicators, drawing tools
-│       ├── lib/               API client, stream client, router, theme, storage, generated protocol types
+│       ├── features/screener/ Table, column layout, controls, summary strip, store
+│       ├── features/chart/    Chart page, controller, indicators, drawing tools, sync
+│       ├── features/account/  Sign-in, account settings, my screens, sync of watchlist and columns
+│       ├── features/alerts/   Bell, alerts panel, create dialog, live alert feed
+│       ├── lib/               API client, passkeys, stream client, router, theme, storage, toast, generated protocol types
 │       ├── workers/           Web Worker that owns the WebSocket
 │       └── styles/            Design tokens and global CSS
 ├── infra/
@@ -81,6 +83,32 @@ server ──► engine ──► core
    visible rows render, and each cell compares its own previous value to
    decide whether to flash.
 
+## Accounts, sync and alerts
+
+```
+ browser                                  server                          PostgreSQL
+ ───────                                  ──────                          ──────────
+ passkey prompt ◄── options ─────────── /auth/*/start  (challenge kept 5 min in memory)
+ credential ──────────────────────────► /auth/*/finish ─ verify ─ session ─► sessions (hash only)
+ localStorage ◄─► features/*/sync.ts ◄─► /me/data/{key} ◄──────────────────► user_data
+ Alert button ─────────────────────────► /me/alerts ──────────────────────► screens + alerts
+                                         alert engine: every 5 s, filter the
+ toast, bell, desktop ◄── alert ─ /ws ◄── snapshot per alert, diff, cooldown ─► alert_events
+   notification                           └─ signed webhook (own task) ──► user's https endpoint
+```
+
+- **Passkeys** are discoverable, so signing in needs no name. Sessions are
+  random tokens in an `HttpOnly` cookie; the database keeps only their
+  SHA-256 hash. Writes must carry a matching `Origin` (ADR 0010).
+- **Sync** is per document: `watchlist`, `table.columns`, `chart.prefs` and
+  `drawings:<pair id>`. On sign-in the account copy wins (watchlists are
+  merged); after that each change is saved a moment later. Signed out,
+  everything stays in `localStorage` as before.
+- **Alerts** reuse the screen code with no sort and no limit, so membership
+  means "passes the filters". A WebSocket opened while signed in receives
+  that user's alerts; the client reconnects after sign-in or sign-out
+  (ADR 0011).
+
 ## Chart data
 
 ```
@@ -98,14 +126,19 @@ server ──► engine ──► core
  resync_candles     ◄─────────── Session ◄──── hub reconnected after a drop
 ```
 
-- **KlineHub** (`crates/feeds/src/binance/hub.rs`) keeps one upstream
-  WebSocket for all charts. Streams are reference counted: the first viewer
-  subscribes at Binance, the last one unsubscribes. Control messages go out
-  in batches at most four times a second (Binance allows five), and a
-  subscribe that is cancelled before it is sent never goes out at all. On
-  reconnect every live stream is subscribed again and viewers get
-  `resync_candles`. The bookkeeping lives in a small `Registry` struct with
-  no I/O, so it is unit tested directly.
+- **KlineHub** (`crates/feeds/src/hub.rs`) keeps one upstream WebSocket per
+  exchange for the table's candles and every open chart. It is generic over
+  a `StreamProtocol`, which knows the exchange's stream names, control
+  messages, batch size and keepalive. Streams are reference counted: the
+  first viewer subscribes, the last one unsubscribes. Control messages go
+  out in batches at most four times a second, and a subscribe that is
+  cancelled before it is sent never goes out at all. On reconnect every live
+  stream is subscribed again and viewers get `resync_candles`. The
+  bookkeeping lives in a small `Registry` struct with no I/O, so it is unit
+  tested directly.
+- **Stored candles.** Closed 1-minute candles go to TimescaleDB, with hourly
+  and daily rollups. If the exchange cannot answer a history request, the
+  chart is served from there (ADR 0012).
 - **One chart per connection.** A new `watch_candles` replaces the old one,
   so a client never holds two streams.
 - **In the browser**, `ChartController` owns the chart library instance.
@@ -129,7 +162,8 @@ copy of the rows (about 300 KB for 2,000 pairs) while old snapshots drain.
 | Now | One process runs feeds, engine and server |
 | Many clients with the same screen | Cache `Screen::apply` results per `(screen hash, snapshot seq)` so identical screens are computed once per tick |
 | More than one server node | Split feeds and engine into an `ingest` binary that publishes snapshots to Valkey pub/sub. Server nodes subscribe and keep the same `watch` interface internally |
-| Long history | Engine writes closed candles to TimescaleDB in batches. Backfill reads from the database before falling back to exchange REST |
+| Long history | Done in part: closed candles are stored and serve as a fallback (ADR 0012). Next: backfill from the database first, fill gaps after downtime |
+| More alerts | Group alerts with identical screens and evaluate each group once per check |
 
 ## Wire protocol
 
@@ -150,13 +184,21 @@ Every message has a `type` field, for example:
 
 ## Adding an exchange
 
-1. Create `crates/feeds/src/<exchange>/` with `rest.rs`, `stream.rs` and
-   `wire.rs` (raw exchange structs, private to the module).
-2. Implement the `Feed` trait.
-3. Add the variant to `core::market::Exchange`.
-4. Add recorded message fixtures under `crates/feeds/tests/fixtures/` and a
-   test that parses them.
-5. Register the adapter in `crates/server/src/main.rs` behind a config flag.
+The shared runner (`crates/feeds/src/spot.rs`) does listing, top-N
+selection, backfill, live candles, reconnects and status. An adapter only
+describes the exchange (ADR 0009).
+
+1. Create `crates/feeds/src/<exchange>/` with `mod.rs` and `wire.rs` (raw
+   exchange structs, private to the module).
+2. Implement `SpotApi` (pairs, tickers, candles with an end time, ticker
+   stream or polling) and a `StreamProtocol` for the candle stream. If the
+   exchange does not mark candles as closed, run them through `Closer`.
+3. Add the variant to `core::market::Exchange`, a `Venue` arm and default
+   URLs in `VenueConfig::default_for`.
+4. Add recorded message fixtures under `crates/feeds/tests/fixtures/` and
+   tests that parse them.
+5. Add the exchange to the `live-exchanges.yml` workflow and run it once.
+   It stays off by default until that check is green.
 
 ## Adding an indicator column
 

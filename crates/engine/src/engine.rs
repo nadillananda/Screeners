@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use screeners_core::{Exchange, MarketEvent, MarketSummary, Pair, Row, summarize};
+use screeners_core::{
+    Candle, Exchange, Interval, MarketEvent, MarketSummary, Pair, Row, summarize,
+};
 use tokio::sync::{mpsc, watch};
 use tokio::time::MissedTickBehavior;
 
@@ -12,13 +14,25 @@ use crate::state::PairState;
 pub struct EngineConfig {
     /// How often to publish a snapshot when something changed.
     pub publish_every: Duration,
+    /// Timeframe the table indicators use. Candles on other timeframes are
+    /// not folded into indicators.
+    pub interval: Interval,
+    /// Closed candles on this timeframe go to the candle sink, if one is set.
+    pub store_interval: Interval,
 }
 
 impl Default for EngineConfig {
     fn default() -> Self {
-        Self { publish_every: Duration::from_millis(250) }
+        Self {
+            publish_every: Duration::from_millis(250),
+            interval: Interval::H1,
+            store_interval: Interval::M1,
+        }
     }
 }
+
+/// A closed candle on its way to storage: pair id and candle.
+pub type StoredCandle = (String, Candle);
 
 /// Immutable view of every pair at one point in time.
 #[derive(Debug, Default)]
@@ -42,6 +56,7 @@ pub struct Engine {
     seq: u64,
     dirty: bool,
     tx: watch::Sender<Arc<Snapshot>>,
+    sink: Option<mpsc::Sender<StoredCandle>>,
 }
 
 impl Engine {
@@ -55,8 +70,16 @@ impl Engine {
             seq: 0,
             dirty: false,
             tx,
+            sink: None,
         };
         (engine, rx)
+    }
+
+    /// Sends closed candles on `store_interval` to `sink`. When the sink is
+    /// full, candles are dropped rather than slowing the engine down.
+    pub fn with_candle_sink(mut self, sink: mpsc::Sender<StoredCandle>) -> Self {
+        self.sink = Some(sink);
+        self
     }
 
     /// Runs until every event sender is dropped.
@@ -93,13 +116,24 @@ impl Engine {
                     state.on_ticker(ticker);
                 }
             }
-            MarketEvent::Candle { pair_id, candle, closed } => {
-                if let Some(state) = self.pairs.get_mut(&pair_id) {
+            MarketEvent::Candle { pair_id, interval, candle, closed } => {
+                if closed
+                    && interval == self.cfg.store_interval
+                    && let Some(sink) = &self.sink
+                    && sink.try_send((pair_id.clone(), candle)).is_err()
+                {
+                    tracing::debug!("candle sink full, dropping a candle");
+                }
+                if interval == self.cfg.interval
+                    && let Some(state) = self.pairs.get_mut(&pair_id)
+                {
                     state.on_candle(candle, closed, now_millis());
                 }
             }
-            MarketEvent::Backfill { pair_id, candles } => {
-                if let Some(state) = self.pairs.get_mut(&pair_id) {
+            MarketEvent::Backfill { pair_id, interval, candles } => {
+                if interval == self.cfg.interval
+                    && let Some(state) = self.pairs.get_mut(&pair_id)
+                {
                     state.on_backfill(&candles);
                 }
             }

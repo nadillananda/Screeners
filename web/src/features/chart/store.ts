@@ -16,7 +16,7 @@ const PREFS_KEY = 'screeners.chart.prefs'
 const drawingsKey = (pairId: string) => `screeners.drawings.${pairId}`
 const HISTORY_LIMIT = 100
 
-interface Prefs {
+export interface Prefs {
   interval: Interval
   chartType: ChartType
   scaleMode: ScaleMode
@@ -79,6 +79,10 @@ export interface ChartState extends Prefs {
   updateDrawing: (d: Drawing) => void
   removeDrawing: (id: string) => void
   clearDrawings: () => void
+  /** Prefs from the account. Already checked by the caller. */
+  applyPrefs: (prefs: Partial<Prefs>) => void
+  /** Drawings from the account for the open pair, replacing this browser's. */
+  replaceDrawings: (pairId: string, drawings: Drawing[]) => void
   select: (id: string | null) => void
   undo: () => void
   redo: () => void
@@ -166,6 +170,11 @@ export const useChartStore = create<ChartState>()((set, get) => {
         { selectedId: null },
       ),
     clearDrawings: () => commit([], { selectedId: null }),
+    applyPrefs: (prefs) => set(prefs),
+    replaceDrawings: (pairId, drawings) => {
+      if (get().pairId !== pairId) return
+      set({ drawings, selectedId: null, past: [], future: [] })
+    },
     select: (selectedId) => set({ selectedId }),
     undo: () =>
       set((s) => {
@@ -187,26 +196,31 @@ export const useChartStore = create<ChartState>()((set, get) => {
   }
 })
 
-// Persist preferences and per-pair drawings whenever they change.
-useChartStore.subscribe((s, prev) => {
-  if (
+export function prefsOf(s: ChartState): Prefs {
+  return {
+    interval: s.interval,
+    chartType: s.chartType,
+    scaleMode: s.scaleMode,
+    indicators: s.indicators,
+    magnet: s.magnet,
+    style: s.style,
+  }
+}
+
+export function prefsChanged(s: ChartState, prev: ChartState): boolean {
+  return (
     s.interval !== prev.interval ||
     s.chartType !== prev.chartType ||
     s.scaleMode !== prev.scaleMode ||
     s.indicators !== prev.indicators ||
     s.magnet !== prev.magnet ||
     s.style !== prev.style
-  ) {
-    const prefs: Prefs = {
-      interval: s.interval,
-      chartType: s.chartType,
-      scaleMode: s.scaleMode,
-      indicators: s.indicators,
-      magnet: s.magnet,
-      style: s.style,
-    }
-    save(PREFS_KEY, prefs)
-  }
+  )
+}
+
+// Persist preferences and per-pair drawings whenever they change.
+useChartStore.subscribe((s, prev) => {
+  if (prefsChanged(s, prev)) save(PREFS_KEY, prefsOf(s))
   if (s.pairId && s.drawings !== prev.drawings && s.pairId === prev.pairId) {
     save(drawingsKey(s.pairId), s.drawings)
   }

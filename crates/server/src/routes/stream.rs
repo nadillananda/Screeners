@@ -1,8 +1,9 @@
 //! `/ws`: live screen results, market summary and chart candles.
 //!
-//! One task per connection. The task owns a [`Session`] and wakes up on four
+//! One task per connection. The task owns a [`Session`] and wakes up on five
 //! things: a client message, a new engine snapshot, a candle for the chart
-//! the client has open, or the keepalive timer. The snapshot channel only
+//! the client has open, an alert for the signed-in user, or the keepalive
+//! timer. The snapshot channel only
 //! keeps the latest value, so a slow client skips intermediate snapshots
 //! instead of building up a backlog.
 
@@ -13,17 +14,21 @@ use std::time::Duration;
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use screeners_core::{ClientMessage, ErrorCode, Interval, MarketSummary, ServerMessage};
 use screeners_engine::{ScreenView, Snapshot};
-use screeners_feeds::binance::{HubEvent, KlineHub, KlineWatch};
+use screeners_feeds::hub::{HubEvent, KlineWatch};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 use tokio::time::Instant;
+use uuid::Uuid;
 
+use crate::alerts::UserEvent;
 use crate::app::AppState;
-use crate::net::{ConnGuard, client_ip};
+use crate::auth::MaybeUser;
+use crate::candles::Charts;
+use crate::net::{ConnGuard, client_ip, origin_allowed};
 
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 const KEEPALIVE: Duration = Duration::from_secs(20);
@@ -37,6 +42,7 @@ const SUMMARY_EVERY: Duration = Duration::from_secs(2);
 pub async fn upgrade(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    MaybeUser(user): MaybeUser,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
@@ -47,25 +53,15 @@ pub async fn upgrade(
     let Some(guard) = state.ws_limiter.try_acquire(ip) else {
         return (StatusCode::TOO_MANY_REQUESTS, "too many connections").into_response();
     };
-    let session = Session::new(state.snapshots.clone(), state.hub.clone());
+    let mut session = Session::new(state.snapshots.clone(), state.charts.clone());
+    // Alerts reach a tab only if it was signed in when it connected; the
+    // client reconnects after signing in or out.
+    if let (Some(user), Some(alerts)) = (user, &state.alerts) {
+        session.alerts = Some((user.id, alerts.events.subscribe()));
+    }
     ws.max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
         .on_upgrade(move |socket| run(socket, session, guard))
-}
-
-/// Blocks cross-site WebSocket hijacking. Browsers always send `Origin`;
-/// requests without it come from non-browser clients and are allowed.
-fn origin_allowed(headers: &HeaderMap, allowed: &[String]) -> bool {
-    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
-        return true;
-    };
-    if !allowed.is_empty() {
-        return allowed.iter().any(|a| a == origin);
-    }
-    // Same-origin: the origin's host[:port] must equal the Host header.
-    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
-    let origin_host = origin.split_once("://").map(|(_, rest)| rest);
-    matches!((origin_host, host), (Some(o), Some(h)) if o.eq_ignore_ascii_case(h))
 }
 
 /// The chart a client has open.
@@ -79,15 +75,17 @@ struct Chart {
 
 struct Session {
     snapshots: watch::Receiver<Arc<Snapshot>>,
-    hub: Option<KlineHub>,
+    charts: Option<Arc<Charts>>,
     view: Option<ScreenView>,
     chart: Option<Chart>,
     summary: Option<(Instant, MarketSummary)>,
+    /// The signed-in user and the alert feed, if any.
+    alerts: Option<(Uuid, broadcast::Receiver<UserEvent>)>,
 }
 
 impl Session {
-    fn new(snapshots: watch::Receiver<Arc<Snapshot>>, hub: Option<KlineHub>) -> Self {
-        Self { snapshots, hub, view: None, chart: None, summary: None }
+    fn new(snapshots: watch::Receiver<Arc<Snapshot>>, charts: Option<Arc<Charts>>) -> Self {
+        Self { snapshots, charts, view: None, chart: None, summary: None, alerts: None }
     }
 
     async fn on_client(&mut self, parsed: Option<ClientMessage>) -> Vec<ServerMessage> {
@@ -125,11 +123,14 @@ impl Session {
         let Some(pair) = snap.pairs.get(&pair_id) else {
             return vec![error(ErrorCode::UnknownPair, "unknown pair")];
         };
-        let Some(hub) = &self.hub else {
+        let Some(charts) = &self.charts else {
             return vec![error(ErrorCode::Unavailable, "live candles are not available")];
         };
-        let Some(watch) = hub.watch(&pair.native, interval).await else {
-            return vec![error(ErrorCode::Unavailable, "too many charts open right now")];
+        let Some(watch) = charts.watch(pair, interval).await else {
+            return vec![error(
+                ErrorCode::Unavailable,
+                "live candles are not available for this pair right now",
+            )];
         };
         self.chart = Some(Chart { pair_id, interval, watch: Some(watch), sent_row: None });
         self.pair_row(&snap).into_iter().collect()
@@ -247,10 +248,28 @@ async fn run(mut socket: WebSocket, mut session: Session, _guard: ConnGuard) {
                     }
                 }
             },
+            event = next_alert(&mut session.alerts) => match event {
+                Some(alert) => outgoing = vec![ServerMessage::Alert { alert }],
+                None => session.alerts = None,
+            },
             _ = keepalive.tick() => {
                 if last_seen.elapsed() > IDLE_TIMEOUT { break }
                 if socket.send(Message::Ping(Bytes::new())).await.is_err() { break }
             }
+        }
+    }
+}
+
+/// The next alert for this session's user. `None` when the feed closed.
+async fn next_alert(
+    alerts: &mut Option<(Uuid, broadcast::Receiver<UserEvent>)>,
+) -> Option<screeners_core::AlertEvent> {
+    let Some((user_id, rx)) = alerts.as_mut() else { return std::future::pending().await };
+    loop {
+        match rx.recv().await {
+            Ok(e) if e.user_id == *user_id => return Some(e.event),
+            Ok(_) | Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => return None,
         }
     }
 }
@@ -278,41 +297,8 @@ fn encode(msg: &ServerMessage, json: bool) -> Option<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::HeaderValue;
     use screeners_core::{Exchange, Pair, Row};
     use std::collections::HashMap;
-
-    fn headers(origin: Option<&'static str>, host: &'static str) -> HeaderMap {
-        let mut h = HeaderMap::new();
-        h.insert(header::HOST, HeaderValue::from_static(host));
-        if let Some(o) = origin {
-            h.insert(header::ORIGIN, HeaderValue::from_static(o));
-        }
-        h
-    }
-
-    #[test]
-    fn same_origin_only_by_default() {
-        assert!(origin_allowed(
-            &headers(Some("https://screeners.example"), "screeners.example"),
-            &[]
-        ));
-        assert!(!origin_allowed(&headers(Some("https://evil.example"), "screeners.example"), &[]));
-        assert!(origin_allowed(&headers(None, "screeners.example"), &[]));
-    }
-
-    #[test]
-    fn explicit_allow_list() {
-        let allowed = vec!["http://localhost:5173".to_string()];
-        assert!(origin_allowed(
-            &headers(Some("http://localhost:5173"), "localhost:8080"),
-            &allowed
-        ));
-        assert!(!origin_allowed(
-            &headers(Some("http://localhost:3000"), "localhost:8080"),
-            &allowed
-        ));
-    }
 
     fn snapshot_with(row: Row) -> Snapshot {
         let pair = Pair {

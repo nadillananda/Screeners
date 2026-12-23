@@ -10,5 +10,5 @@ mod engine;
 mod state;
 mod view;
 
-pub use engine::{Engine, EngineConfig, Snapshot};
+pub use engine::{Engine, EngineConfig, Snapshot, StoredCandle};
 pub use view::ScreenView;

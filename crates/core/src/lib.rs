@@ -11,6 +11,6 @@ pub mod screen;
 pub mod summary;
 
 pub use market::{Candle, Exchange, Interval, MarketEvent, Pair, Ticker};
-pub use protocol::{ClientMessage, ErrorCode, ServerMessage};
+pub use protocol::{AlertEvent, AlertKind, ClientMessage, ErrorCode, ServerMessage};
 pub use screen::{Condition, Field, Row, Rule, Screen, ScreenError, Sort, SortDir};
 pub use summary::{MarketSummary, Quote, summarize};

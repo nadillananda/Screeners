@@ -1,29 +1,37 @@
 //! Screeners server: runs the exchange feeds, the market engine and the
 //! HTTP/WebSocket API in one process.
 
+mod alerts;
 mod app;
+mod auth;
 mod candles;
 mod config;
 mod error;
 mod net;
 mod routes;
 mod telemetry;
+mod webhooks;
+mod writer;
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use anyhow::Context;
 use screeners_engine::{Engine, EngineConfig};
-use screeners_feeds::Feed;
-use screeners_feeds::binance::{Binance, BinanceRest, KlineHub};
+use screeners_feeds::Venue;
 use screeners_store::Store;
 use tokio::sync::mpsc;
 
+use crate::alerts::Alerts;
 use crate::app::AppState;
-use crate::candles::CandleService;
+use crate::auth::Auth;
+use crate::candles::Charts;
 use crate::config::Config;
 
-/// Room for bursts such as the first ticker array on connect.
-const EVENT_BUFFER: usize = 16_384;
+/// Room for bursts such as the first ticker arrays on connect.
+const EVENT_BUFFER: usize = 32_768;
+/// Closed candles waiting to be written.
+const CANDLE_BUFFER: usize = 20_000;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -42,26 +50,47 @@ async fn main() -> anyhow::Result<()> {
             Some(store)
         }
         None => {
-            tracing::warn!("DATABASE_URL not set: saved screens are disabled");
+            tracing::warn!("DATABASE_URL not set: saved screens and candle storage are off");
             None
         }
     };
 
-    let (engine, snapshots) = Engine::new(EngineConfig::default());
+    let venues = cfg
+        .exchanges
+        .iter()
+        .map(|(exchange, venue)| {
+            Venue::new(*exchange, venue.clone()).with_context(|| format!("setting up {exchange}"))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    tracing::info!(exchanges = ?cfg.exchanges.iter().map(|(e, _)| e.as_str()).collect::<Vec<_>>(), "exchanges");
+
+    let engine_cfg = EngineConfig { interval: cfg.spot.interval, ..EngineConfig::default() };
+    let (mut engine, snapshots) = Engine::new(engine_cfg);
+    if let (Some(store), true) = (&store, cfg.store_candles) {
+        let (tx, rx) = mpsc::channel(CANDLE_BUFFER);
+        tokio::spawn(writer::candle_writer(store.clone(), rx));
+        engine = engine.with_candle_sink(tx);
+    }
+
     let (events_tx, events_rx) = mpsc::channel(EVENT_BUFFER);
-    let mut charts = None;
-    if cfg.binance_enabled {
-        let feed = Binance::new(cfg.binance.clone()).context("building Binance client")?;
-        tokio::spawn(feed.run(events_tx.clone()));
-        let rest =
-            BinanceRest::new(cfg.binance.rest_url.clone()).context("building chart client")?;
-        charts = Some((CandleService::new(rest), KlineHub::spawn(cfg.binance.ws_url.clone())));
+    for venue in &venues {
+        tokio::spawn(venue.clone().run(cfg.spot.clone(), events_tx.clone()));
     }
     drop(events_tx);
     tokio::spawn(engine.run(events_rx));
 
+    let charts = (!venues.is_empty()).then(|| Arc::new(Charts::new(&venues, store.clone())));
+    let (auth, alerts) = match &store {
+        Some(store) => {
+            let auth =
+                Auth::new(&cfg.public_url).context("setting up passkeys (check PUBLIC_URL)")?;
+            tokio::spawn(sweep_sessions(store.clone()));
+            (Some(Arc::new(auth)), Some(Alerts::spawn(store.clone(), snapshots.clone())))
+        }
+        None => (None, None),
+    };
     let bind = cfg.bind;
-    let router = app::router(AppState::new(cfg, snapshots, store, charts));
+    let router = app::router(AppState::new(cfg, snapshots, store, charts, auth, alerts));
     let listener =
         tokio::net::TcpListener::bind(bind).await.with_context(|| format!("binding {bind}"))?;
     tracing::info!(%bind, "listening");
@@ -70,6 +99,21 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
+}
+
+/// Drops expired sessions once an hour.
+async fn sweep_sessions(store: Store) {
+    let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));
+    loop {
+        every.tick().await;
+        match store.delete_expired_sessions().await {
+            Ok(n) if n > 0 => tracing::info!(removed = n, "expired sessions removed"),
+            Ok(_) => {}
+            Err(err) => {
+                tracing::warn!(err = %screeners_feeds::ErrorChain(&err), "session sweep failed")
+            }
+        }
+    }
 }
 
 async fn shutdown_signal() {

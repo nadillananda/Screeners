@@ -1,29 +1,30 @@
 //! Exchange adapters.
 //!
-//! Each adapter implements [`Feed`]: it connects to one exchange's public
-//! endpoints, converts what it receives into [`MarketEvent`]s and keeps
-//! reconnecting until the engine goes away. Exchange-specific structs stay
-//! private to their module.
+//! Every exchange implements [`spot::SpotApi`]: list pairs, read tickers,
+//! load candles, and describe its live candle stream. [`spot::run`] turns any
+//! of them into [`MarketEvent`]s for the engine, and [`hub::KlineHub`] shares
+//! one live-candle connection per exchange between many viewers.
+//!
+//! Exchange-specific payload structs stay private to their module, so the
+//! rest of the app only ever sees exchange-neutral types.
+//!
+//! [`MarketEvent`]: screeners_core::MarketEvent
 
 use std::error::Error;
 use std::fmt;
-use std::future::Future;
-
-use screeners_core::{Exchange, MarketEvent};
-use tokio::sync::mpsc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod backoff;
 pub mod binance;
+pub mod bybit;
+pub mod hub;
+pub mod kraken;
+pub mod okx;
+pub mod spot;
+mod venue;
 
 pub use backoff::Backoff;
-
-pub trait Feed: Send + 'static {
-    fn exchange(&self) -> Exchange;
-
-    /// Runs until `events` is closed. Network errors are handled inside with
-    /// backoff; they never end the feed.
-    fn run(self, events: mpsc::Sender<MarketEvent>) -> impl Future<Output = ()> + Send;
-}
+pub use venue::{Venue, VenueConfig};
 
 #[derive(Debug, thiserror::Error)]
 pub enum FeedError {
@@ -33,13 +34,16 @@ pub enum FeedError {
     Ws(#[from] tokio_tungstenite::tungstenite::Error),
     #[error("unexpected payload: {0}")]
     Parse(String),
+    /// The exchange answered with an error code in its own envelope.
+    #[error("exchange error: {0}")]
+    Api(String),
     /// The engine dropped its receiver. Not an error, just time to stop.
     #[error("event channel closed")]
     Closed,
 }
 
-impl From<mpsc::error::SendError<MarketEvent>> for FeedError {
-    fn from(_: mpsc::error::SendError<MarketEvent>) -> Self {
+impl<T> From<tokio::sync::mpsc::error::SendError<T>> for FeedError {
+    fn from(_: tokio::sync::mpsc::error::SendError<T>) -> Self {
         Self::Closed
     }
 }
@@ -66,4 +70,18 @@ pub(crate) fn parse_num(s: &str) -> Result<f64, FeedError> {
         .ok()
         .filter(|v| v.is_finite())
         .ok_or_else(|| FeedError::Parse(format!("not a number: {s:?}")))
+}
+
+pub(crate) fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or_default()
+}
+
+pub(crate) fn http_client() -> Result<reqwest::Client, FeedError> {
+    Ok(reqwest::Client::builder()
+        .user_agent(concat!("screeners/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(15))
+        .build()?)
 }

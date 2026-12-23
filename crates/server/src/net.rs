@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
@@ -69,6 +69,60 @@ pub async fn rate_limit(
 ) -> Response {
     let ip = client_ip(req.headers(), peer, state.cfg.trust_proxy);
     if state.api_limiter.allow(ip) {
+        next.run(req).await
+    } else {
+        ApiError::RateLimited.into_response()
+    }
+}
+
+/// Browsers always send `Origin` on WebSocket upgrades and on cross-site
+/// writes. Requests without it come from non-browser clients.
+pub fn origin_allowed(headers: &HeaderMap, allowed: &[String]) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
+        return true;
+    };
+    if !allowed.is_empty() && allowed.iter().any(|a| a == origin) {
+        return true;
+    }
+    // Same-origin: the origin's host[:port] must equal the Host header.
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
+    let origin_host = origin.split_once("://").map(|(_, rest)| rest);
+    matches!((origin_host, host), (Some(o), Some(h)) if o.eq_ignore_ascii_case(h))
+}
+
+/// CSRF guard for state-changing API calls. A write must come from an
+/// allowed origin; a write that carries the session cookie but no `Origin`
+/// at all is refused too, since browsers always send one.
+pub async fn same_origin_writes(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    if !safe {
+        let headers = req.headers();
+        let has_origin = headers.contains_key(header::ORIGIN);
+        let has_session = headers
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .any(|c| c.contains(crate::auth::SESSION_COOKIE));
+        if !origin_allowed(headers, &state.cfg.allowed_origins) || (has_session && !has_origin) {
+            return ApiError::Forbidden.into_response();
+        }
+    }
+    next.run(req).await
+}
+
+/// Stricter per-IP limit for sign-up and sign-in.
+pub async fn auth_rate_limit(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let ip = client_ip(req.headers(), peer, state.cfg.trust_proxy);
+    if state.auth_limiter.allow(ip) {
         next.run(req).await
     } else {
         ApiError::RateLimited.into_response()
@@ -137,6 +191,35 @@ mod tests {
         assert!(cl.try_acquire(IP).is_none());
         drop(guard);
         assert!(cl.try_acquire(IP).is_some());
+    }
+
+    fn origin_headers(origin: Option<&'static str>, host: &'static str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert(header::HOST, axum::http::HeaderValue::from_static(host));
+        if let Some(o) = origin {
+            h.insert(header::ORIGIN, axum::http::HeaderValue::from_static(o));
+        }
+        h
+    }
+
+    #[test]
+    fn same_origin_only_by_default() {
+        assert!(origin_allowed(&origin_headers(Some("https://s.example"), "s.example"), &[]));
+        assert!(!origin_allowed(&origin_headers(Some("https://evil.example"), "s.example"), &[]));
+        assert!(origin_allowed(&origin_headers(None, "s.example"), &[]));
+    }
+
+    #[test]
+    fn explicit_allow_list() {
+        let allowed = vec!["http://localhost:5173".to_string()];
+        assert!(origin_allowed(
+            &origin_headers(Some("http://localhost:5173"), "localhost:8080"),
+            &allowed
+        ));
+        assert!(!origin_allowed(
+            &origin_headers(Some("http://localhost:3000"), "localhost:8080"),
+            &allowed
+        ));
     }
 
     #[test]

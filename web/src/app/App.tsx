@@ -1,8 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { icons } from '../components/icons'
 import { Logo } from '../components/Logo'
 import { Menu } from '../components/Menu'
 import ui from '../components/ui.module.css'
+import { AccountButton } from '../features/account/AccountButton'
+import { AccountDialogs } from '../features/account/AccountDialogs'
+import { useAccountStore } from '../features/account/store'
+import { startAccountSync } from '../features/account/sync'
+import { AlertsButton } from '../features/alerts/AlertsButton'
+import { startAlertFeed } from '../features/alerts/live'
 import { MarketStrip } from '../features/screener/MarketStrip'
 import { ScreenerControls } from '../features/screener/ScreenerControls'
 import { ScreenerTable } from '../features/screener/ScreenerTable'
@@ -13,6 +19,7 @@ import { navigate, useRoute } from '../lib/router'
 import { load, save } from '../lib/storage'
 import { stream } from '../lib/stream'
 import { applyTheme, initialTheme, type ThemeChoice } from '../lib/theme'
+import { showToast, useToast } from '../lib/toast'
 import styles from './App.module.css'
 
 // The chart pulls in the charting library; load it only when needed.
@@ -24,11 +31,17 @@ const PALETTE_KEY = 'screeners.palette'
 
 export function App() {
   useEffect(() => stream.start(), [])
+  useEffect(() => {
+    startAccountSync()
+    startAlertFeed()
+    void useAccountStore.getState().load()
+  }, [])
   useScreenerStream()
   const route = useRoute()
   const [presets, setPresets] = useState<Preset[]>([])
-  const [toast, setToast] = useState<string | null>(null)
-  const showToast = useCallback((text: string) => setToast(text), [])
+  const toast = useToast((s) => s.text)
+  const toastId = useToast((s) => s.id)
+  const clearToast = useToast((s) => s.clear)
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -46,18 +59,19 @@ export function App() {
     const ctrl = new AbortController()
     fetchScreen(route.shared, ctrl.signal)
       .then((saved) => {
-        useScreenerStore.getState().loadShared(saved.name, saved.screen)
-        setToast(`Showing the shared screen “${saved.name}”.`)
+        useScreenerStore.getState().loadShared(saved.name, saved.screen, saved.layout)
+        showToast(`Showing the shared screen “${saved.name}”.`)
       })
-      .catch(() => setToast('That shared screen link is not valid.'))
+      .catch(() => showToast('That shared screen link is not valid.'))
     return () => ctrl.abort()
   }, [route.shared])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new toast id restarts the timer on purpose
   useEffect(() => {
     if (!toast) return
-    const timer = setTimeout(() => setToast(null), 4000)
+    const timer = setTimeout(clearToast, 4500)
     return () => clearTimeout(timer)
-  }, [toast])
+  }, [toast, toastId, clearToast])
 
   return (
     <div className={styles.shell}>
@@ -76,6 +90,8 @@ export function App() {
           <StatusPill />
           <PaletteToggle />
           <ThemeMenu />
+          <AlertsButton />
+          <AccountButton />
         </div>
       </header>
 
@@ -100,6 +116,8 @@ export function App() {
           </footer>
         </>
       )}
+
+      <AccountDialogs />
 
       <output className={styles.toast} data-open={toast != null} aria-live="polite">
         {toast}

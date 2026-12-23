@@ -1,0 +1,343 @@
+//! The alert engine: watches every active alert's screen and reports coins
+//! that enter or leave it.
+//!
+//! - Every `CHECK_EVERY` the latest snapshot is filtered once per alert. A
+//!   coin is "in" when it passes the filters; sort and limit do not matter.
+//! - Nothing is checked until the feeds have been up for `WARMUP`, so
+//!   indicators filling in after a restart do not look like coins entering.
+//! - The first check of an alert only records a baseline, so turning one on
+//!   does not fire for every coin already in the screen.
+//! - A coin that re-enters within `COOLDOWN` is not reported again, which
+//!   keeps a coin hovering at a filter's edge from flooding the user.
+//! - Events are stored, pushed to the user's open tabs, and posted to the
+//!   alert's webhook if it has one. Webhooks run in their own tasks so a
+//!   slow endpoint never holds up the checks.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use screeners_core::{AlertEvent, AlertKind};
+use screeners_engine::Snapshot;
+use screeners_feeds::ErrorChain;
+use screeners_store::{Alert, MAX_WEBHOOK_FAILURES, NewAlertEvent, Store};
+use tokio::sync::{Notify, Semaphore, broadcast, watch};
+use tokio::time::Instant;
+use uuid::Uuid;
+
+use crate::webhooks;
+
+const CHECK_EVERY: Duration = Duration::from_secs(5);
+const WARMUP: Duration = Duration::from_secs(120);
+const COOLDOWN: Duration = Duration::from_secs(15 * 60);
+/// Most events one alert may produce per check.
+const MAX_EVENTS_PER_CHECK: usize = 20;
+/// Webhook requests in flight at once.
+const WEBHOOK_SLOTS: usize = 16;
+/// Alert history kept in the database.
+const KEEP_DAYS: i32 = 30;
+
+/// An alert event addressed to one user.
+#[derive(Debug, Clone)]
+pub struct UserEvent {
+    pub user_id: Uuid,
+    pub event: AlertEvent,
+}
+
+pub struct Alerts {
+    pub events: broadcast::Sender<UserEvent>,
+    reload: Notify,
+}
+
+impl Alerts {
+    pub fn spawn(store: Store, snapshots: watch::Receiver<Arc<Snapshot>>) -> Arc<Self> {
+        let (events, _) = broadcast::channel(1024);
+        let alerts = Arc::new(Self { events, reload: Notify::new() });
+        tokio::spawn(run(Arc::clone(&alerts), store, snapshots));
+        alerts
+    }
+
+    /// Call after any alert changes so the engine picks it up right away.
+    pub fn reload(&self) {
+        self.reload.notify_one();
+    }
+}
+
+struct Tracked {
+    alert: Alert,
+    /// Coins in the screen at the last check; `None` until the baseline.
+    last: Option<HashSet<String>>,
+    /// When each (coin, kind) last fired.
+    fired: HashMap<(String, AlertKind), Instant>,
+}
+
+impl Tracked {
+    fn new(alert: Alert) -> Self {
+        Self { alert, last: None, fired: HashMap::new() }
+    }
+}
+
+async fn run(alerts: Arc<Alerts>, store: Store, snapshots: watch::Receiver<Arc<Snapshot>>) {
+    let slots = Arc::new(Semaphore::new(WEBHOOK_SLOTS));
+    let mut tracked: Vec<Tracked> = Vec::new();
+    let mut tick = tokio::time::interval(CHECK_EVERY);
+    let mut prune = tokio::time::interval(Duration::from_secs(3600));
+    let mut need_load = true;
+    let mut feeds_up_since: Option<Instant> = None;
+    loop {
+        if need_load {
+            need_load = false;
+            match store.active_alerts().await {
+                Ok(list) => tracked = reconcile(tracked, list),
+                Err(err) => tracing::warn!(err = %ErrorChain(&err), "loading alerts failed"),
+            }
+        }
+        tokio::select! {
+            () = alerts.reload.notified() => need_load = true,
+            _ = prune.tick() => {
+                if let Err(err) = store.prune_alert_events(KEEP_DAYS).await {
+                    tracing::warn!(err = %ErrorChain(&err), "pruning alert events failed");
+                }
+            }
+            _ = tick.tick() => {
+                let snap = snapshots.borrow().clone();
+                let now = Instant::now();
+                if snap.connected.is_empty() {
+                    // Feeds down: hold the baselines, check again later.
+                    feeds_up_since = None;
+                    continue;
+                }
+                let since = *feeds_up_since.get_or_insert(now);
+                if now.duration_since(since) < WARMUP {
+                    continue;
+                }
+                let events = check(&mut tracked, &snap, now);
+                if !events.is_empty() {
+                    deliver(&alerts, &store, &slots, &tracked, events).await;
+                }
+            }
+        }
+    }
+}
+
+/// Keeps the baseline of alerts that still exist after a reload.
+fn reconcile(old: Vec<Tracked>, fresh: Vec<Alert>) -> Vec<Tracked> {
+    let mut old: HashMap<Uuid, Tracked> = old.into_iter().map(|t| (t.alert.id, t)).collect();
+    fresh
+        .into_iter()
+        .map(|alert| match old.remove(&alert.id) {
+            // Same screen: keep what we knew. Changed screen: start over.
+            Some(prev) if prev.alert.screen == alert.screen => Tracked { alert, ..prev },
+            _ => Tracked::new(alert),
+        })
+        .collect()
+}
+
+/// Checks every alert once. Returns (alert index, event) pairs.
+fn check(tracked: &mut [Tracked], snap: &Snapshot, now: Instant) -> Vec<(usize, AlertEvent)> {
+    if snap.rows.is_empty() {
+        return Vec::new();
+    }
+    let at = time::OffsetDateTime::now_utc().unix_timestamp() * 1000;
+    let prices: HashMap<&str, f64> = snap.rows.iter().map(|r| (r.id.as_str(), r.price)).collect();
+    let mut out = Vec::new();
+    for (i, t) in tracked.iter_mut().enumerate() {
+        let current: HashSet<String> =
+            t.alert.screen.filter(&snap.rows).map(|r| r.id.clone()).collect();
+        let Some(last) = t.last.replace(current.clone()) else { continue };
+        let mut changes: Vec<(String, AlertKind)> = Vec::new();
+        if t.alert.on_enter {
+            changes.extend(current.difference(&last).map(|id| (id.clone(), AlertKind::Enter)));
+        }
+        if t.alert.on_leave {
+            changes.extend(last.difference(&current).map(|id| (id.clone(), AlertKind::Leave)));
+        }
+        changes.sort();
+        t.fired.retain(|_, when| now.duration_since(*when) < COOLDOWN);
+        for (pair_id, kind) in changes.into_iter().take(MAX_EVENTS_PER_CHECK) {
+            let key = (pair_id.clone(), kind);
+            if t.fired.contains_key(&key) {
+                continue;
+            }
+            t.fired.insert(key, now);
+            out.push((
+                i,
+                AlertEvent {
+                    alert_id: t.alert.id.to_string(),
+                    screen_name: t.alert.screen_name.clone(),
+                    price: prices.get(pair_id.as_str()).copied().unwrap_or(0.0),
+                    pair_id,
+                    kind,
+                    at,
+                },
+            ));
+        }
+    }
+    out
+}
+
+async fn deliver(
+    alerts: &Arc<Alerts>,
+    store: &Store,
+    slots: &Arc<Semaphore>,
+    tracked: &[Tracked],
+    events: Vec<(usize, AlertEvent)>,
+) {
+    let rows: Vec<NewAlertEvent> = events
+        .iter()
+        .map(|(i, e)| NewAlertEvent {
+            alert_id: tracked[*i].alert.id,
+            user_id: tracked[*i].alert.user_id,
+            pair_id: e.pair_id.clone(),
+            kind: e.kind.as_str(),
+            price: e.price,
+        })
+        .collect();
+    if let Err(err) = store.insert_alert_events(&rows).await {
+        tracing::warn!(err = %ErrorChain(&err), "storing alert events failed");
+    }
+    let mut hooks: HashMap<usize, Vec<AlertEvent>> = HashMap::new();
+    for (i, event) in events {
+        let alert = &tracked[i].alert;
+        // Nobody listening is fine; the event is stored.
+        let _ = alerts.events.send(UserEvent { user_id: alert.user_id, event: event.clone() });
+        if alert.webhook_url.is_some() && !alert.webhook_paused() {
+            hooks.entry(i).or_default().push(event);
+        }
+    }
+    for (i, batch) in hooks {
+        let alert = &tracked[i].alert;
+        let (Some(url), Some(secret)) = (alert.webhook_url.clone(), alert.webhook_secret.clone())
+        else {
+            continue;
+        };
+        let Ok(slot) = Arc::clone(slots).try_acquire_owned() else {
+            tracing::warn!(alert = %alert.id, "webhook skipped: too many in flight");
+            continue;
+        };
+        let body = serde_json::json!({ "screen": alert.screen_name, "events": batch });
+        let (id, store, alerts) = (alert.id, store.clone(), Arc::clone(alerts));
+        tokio::spawn(async move {
+            let result = webhooks::deliver(&url, &secret, &body).await;
+            drop(slot);
+            let error = result.err();
+            if let Some(err) = &error {
+                tracing::info!(alert = %id, %err, "webhook failed");
+            }
+            match store.record_webhook(id, error.as_deref()).await {
+                // Reload so the engine sees the pause and stops sending.
+                Ok(failures) if failures >= MAX_WEBHOOK_FAILURES => alerts.reload(),
+                Ok(_) => {}
+                Err(err) => tracing::warn!(err = %ErrorChain(&err), "recording webhook failed"),
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use screeners_core::{Condition, Exchange, Field, Row, Rule, Screen, Sort, SortDir};
+
+    fn row(id: &str, change: f64) -> Row {
+        Row {
+            id: id.into(),
+            exchange: Exchange::Binance,
+            base: id.into(),
+            quote: "USDT".into(),
+            price: 1.0,
+            change_24h_pct: change,
+            quote_volume_24h: 1.0,
+            rsi14: None,
+            ema20_dist_pct: None,
+            ema50_dist_pct: None,
+            atr14_pct: None,
+            rel_volume: None,
+            stale: false,
+            updated_at: 0,
+        }
+    }
+
+    fn tracked(on_leave: bool, limit: u16) -> Tracked {
+        let screen = Screen {
+            conditions: vec![Condition {
+                field: Field::Change24hPct,
+                rule: Rule::Gt { value: 5.0 },
+            }],
+            quotes: vec![],
+            ids: vec![],
+            exchanges: vec![],
+            search: None,
+            sort: Sort { field: Field::Change24hPct, dir: SortDir::Desc },
+            limit,
+        };
+        Tracked::new(Alert {
+            id: Uuid::nil(),
+            user_id: Uuid::nil(),
+            screen_id: Uuid::nil(),
+            screen_slug: "abcdefgh".into(),
+            screen_name: "Movers".into(),
+            screen,
+            on_enter: true,
+            on_leave,
+            active: true,
+            webhook_url: None,
+            webhook_secret: None,
+            webhook_failures: 0,
+            webhook_error: None,
+            created_at: time::OffsetDateTime::UNIX_EPOCH,
+        })
+    }
+
+    fn snap(rows: Vec<Row>) -> Snapshot {
+        Snapshot { seq: 1, rows, ..Snapshot::default() }
+    }
+
+    #[test]
+    fn first_check_is_a_baseline_then_entries_fire() {
+        let mut t = vec![tracked(false, 100)];
+        let now = Instant::now();
+        assert!(check(&mut t, &snap(vec![row("a", 9.0), row("b", 1.0)]), now).is_empty());
+        let events = check(&mut t, &snap(vec![row("a", 9.0), row("b", 7.0)]), now);
+        assert_eq!(events.len(), 1);
+        assert_eq!((events[0].1.pair_id.as_str(), events[0].1.kind), ("b", AlertKind::Enter));
+    }
+
+    #[test]
+    fn leaving_fires_only_when_asked_and_cooldown_holds() {
+        let mut t = vec![tracked(true, 100)];
+        let now = Instant::now();
+        check(&mut t, &snap(vec![row("a", 9.0)]), now);
+        let left = check(&mut t, &snap(vec![row("a", 1.0)]), now);
+        assert_eq!(left[0].1.kind, AlertKind::Leave);
+        let back = check(&mut t, &snap(vec![row("a", 9.0)]), now);
+        assert_eq!(back[0].1.kind, AlertKind::Enter);
+        check(&mut t, &snap(vec![row("a", 1.0)]), now);
+        // Same coin enters again within the cooldown: no second event.
+        assert!(
+            check(&mut t, &snap(vec![row("a", 9.0)]), now + Duration::from_secs(60)).is_empty()
+        );
+        check(&mut t, &snap(vec![row("a", 1.0)]), now + COOLDOWN * 2);
+        assert_eq!(check(&mut t, &snap(vec![row("a", 9.0)]), now + COOLDOWN * 2).len(), 1);
+    }
+
+    #[test]
+    fn the_visible_limit_does_not_matter() {
+        // Limit 1, and "a" ranks above "b": "b" is still in the screen.
+        let mut t = vec![tracked(false, 1)];
+        let now = Instant::now();
+        check(&mut t, &snap(vec![row("a", 20.0), row("b", 1.0)]), now);
+        let events = check(&mut t, &snap(vec![row("a", 20.0), row("b", 7.0)]), now);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].1.pair_id, "b");
+    }
+
+    #[test]
+    fn reload_keeps_the_baseline_for_unchanged_alerts() {
+        let mut t = vec![tracked(false, 100)];
+        check(&mut t, &snap(vec![row("a", 9.0)]), Instant::now());
+        let fresh = vec![t[0].alert.clone()];
+        let kept = reconcile(t, fresh);
+        assert!(kept[0].last.is_some());
+    }
+}

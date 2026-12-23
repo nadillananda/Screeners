@@ -66,8 +66,9 @@ export function describeCondition({ field, rule }: Condition): string {
 /** Shown before presets load, and if they fail to load. */
 export const DEFAULT_SCREEN: Screen = {
   conditions: [{ field: 'quote_volume_24h', rule: { op: 'gt', value: 1_000_000 } }],
-  quotes: ['USDT', 'USDC'],
+  quotes: ['USDT', 'USDC', 'USD'],
   ids: [],
+  exchanges: [],
   sort: { field: 'change_24h_pct', dir: 'desc' },
   limit: 100,
 }

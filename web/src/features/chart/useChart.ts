@@ -108,7 +108,9 @@ export function useChart(
       .then(({ candles }) => {
         ctrl.setData(candles.map(toBar), step)
         oldestMs = candles[0]?.open_time ?? null
-        exhausted = candles.length < PAGE
+        // Exchanges cap pages differently (OKX 100, Kraken 720), so a short
+        // page does not mean the start of history. Only an empty one does.
+        exhausted = candles.length === 0
         setStatus({ loading: false, error: null })
       })
       .catch((err: Error) => {
@@ -126,7 +128,6 @@ export function useChart(
           }
           ctrl.prepend(candles.map(toBar))
           oldestMs = candles[0]?.open_time ?? oldestMs
-          if (candles.length < PAGE) exhausted = true
         })
         .catch(() => {
           // Leave it; scrolling again retries.

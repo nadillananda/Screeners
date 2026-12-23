@@ -22,6 +22,30 @@ allow = [
   "CDLA-Permissive-2.0",
 ]
 
+# webauthn-rs (passkeys) is MPL-2.0. That is file-level copyleft: we use
+# the crates unmodified, our own code stays MIT, and their source is on
+# crates.io. Allowed for these crates only, so a new MPL dependency still
+# needs a look.
+[[licenses.exceptions]]
+crate = "webauthn-rs"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-core"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-proto"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-attestation-ca"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "crypto-glue"
+allow = ["MPL-2.0"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

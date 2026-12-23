@@ -1,24 +1,40 @@
-//! Chart history with a short-lived cache, so many people opening the same
-//! chart cost one upstream request instead of hundreds.
+//! Chart data: history with a short-lived cache, and live candles through
+//! one shared stream per exchange.
+//!
+//! History comes from the exchange first. When the exchange fails, or has
+//! nothing that far back (Kraken keeps only 720 bars), our own stored
+//! candles fill in.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use screeners_core::{Candle, Interval};
-use screeners_feeds::FeedError;
-use screeners_feeds::binance::BinanceRest;
+use screeners_core::{Candle, Exchange, Interval, Pair};
+use screeners_feeds::hub::{KlineHub, KlineWatch};
+use screeners_feeds::{ErrorChain, FeedError, Venue};
+use screeners_store::Store;
 use tokio::sync::Semaphore;
 
 /// The newest page changes with every trade; older pages almost never do.
 const LIVE_TTL: Duration = Duration::from_secs(3);
 const HISTORY_TTL: Duration = Duration::from_secs(600);
 const MAX_ENTRIES: usize = 512;
-/// Parallel requests to the exchange, on top of the per-IP API limit.
+/// Parallel requests to exchanges, on top of the per-IP API limit.
 const MAX_IN_FLIGHT: usize = 8;
+/// Distinct live chart streams per exchange.
+const MAX_CHART_STREAMS: usize = 300;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ChartError {
+    #[error("no adapter for this exchange")]
+    Unsupported,
+    #[error("market data source failed")]
+    Upstream(#[from] FeedError),
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Key {
+    exchange: Exchange,
     native: String,
     interval: Interval,
     limit: u16,
@@ -30,25 +46,38 @@ struct Entry {
     candles: Arc<Vec<Candle>>,
 }
 
-pub struct CandleService {
-    rest: BinanceRest,
+pub struct Charts {
+    venues: HashMap<Exchange, Venue>,
+    hubs: HashMap<Exchange, KlineHub>,
+    store: Option<Store>,
     cache: Mutex<HashMap<Key, Entry>>,
     permits: Semaphore,
 }
 
-impl CandleService {
-    pub fn new(rest: BinanceRest) -> Self {
-        Self { rest, cache: Mutex::new(HashMap::new()), permits: Semaphore::new(MAX_IN_FLIGHT) }
+impl Charts {
+    pub fn new(venues: &[Venue], store: Option<Store>) -> Self {
+        Self {
+            venues: venues.iter().map(|v| (v.exchange(), v.clone())).collect(),
+            hubs: venues
+                .iter()
+                .map(|v| (v.exchange(), KlineHub::spawn(v.kline_protocol(), MAX_CHART_STREAMS)))
+                .collect(),
+            store,
+            cache: Mutex::new(HashMap::new()),
+            permits: Semaphore::new(MAX_IN_FLIGHT),
+        }
     }
 
     pub async fn candles(
         &self,
-        native: &str,
+        pair: &Pair,
         interval: Interval,
         limit: u16,
         end: Option<i64>,
-    ) -> Result<Arc<Vec<Candle>>, FeedError> {
-        let key = Key { native: native.to_string(), interval, limit, end };
+    ) -> Result<Arc<Vec<Candle>>, ChartError> {
+        let venue = self.venues.get(&pair.exchange).ok_or(ChartError::Unsupported)?;
+        let key =
+            Key { exchange: pair.exchange, native: pair.native.clone(), interval, limit, end };
         if let Some(hit) = self.lookup(&key) {
             return Ok(hit);
         }
@@ -57,9 +86,39 @@ impl CandleService {
         if let Some(hit) = self.lookup(&key) {
             return Ok(hit);
         }
-        let candles = Arc::new(self.rest.candles(native, interval, limit, end).await?);
+        let fetched = venue.candles(&pair.native, interval, limit, end).await;
+        let candles = match fetched {
+            Ok(candles) if !candles.is_empty() => candles,
+            other => match self.stored(pair, interval, limit, end).await {
+                Some(stored) => stored,
+                None => other?,
+            },
+        };
+        let candles = Arc::new(candles);
         self.store(key, Arc::clone(&candles));
         Ok(candles)
+    }
+
+    pub async fn watch(&self, pair: &Pair, interval: Interval) -> Option<KlineWatch> {
+        self.hubs.get(&pair.exchange)?.watch(&pair.native, interval).await
+    }
+
+    async fn stored(
+        &self,
+        pair: &Pair,
+        interval: Interval,
+        limit: u16,
+        end: Option<i64>,
+    ) -> Option<Vec<Candle>> {
+        let store = self.store.as_ref()?;
+        match store.candles(&pair.id(), interval, limit, end).await {
+            Ok(rows) if !rows.is_empty() => Some(rows),
+            Ok(_) => None,
+            Err(err) => {
+                tracing::warn!(err = %ErrorChain(&err), "stored candle read failed");
+                None
+            }
+        }
     }
 
     fn lookup(&self, key: &Key) -> Option<Arc<Vec<Candle>>> {
@@ -72,12 +131,10 @@ impl CandleService {
         if cache.len() >= MAX_ENTRIES {
             cache.retain(|k, e| e.stored.elapsed() < ttl(k));
         }
-        if cache.len() >= MAX_ENTRIES {
-            // Still full of fresh entries: drop the oldest one.
-            if let Some(oldest) = cache.iter().min_by_key(|(_, e)| e.stored).map(|(k, _)| k.clone())
-            {
-                cache.remove(&oldest);
-            }
+        if cache.len() >= MAX_ENTRIES
+            && let Some(oldest) = cache.iter().min_by_key(|(_, e)| e.stored).map(|(k, _)| k.clone())
+        {
+            cache.remove(&oldest);
         }
         cache.insert(key, Entry { stored: Instant::now(), candles });
     }
@@ -91,29 +148,55 @@ fn ttl(key: &Key) -> Duration {
 mod tests {
     use super::*;
 
-    fn service() -> CandleService {
-        CandleService::new(BinanceRest::new("http://127.0.0.1:9").unwrap_or_else(|_| panic!()))
+    fn charts() -> Charts {
+        Charts {
+            venues: HashMap::new(),
+            hubs: HashMap::new(),
+            store: None,
+            cache: Mutex::new(HashMap::new()),
+            permits: Semaphore::new(1),
+        }
     }
 
     fn key(end: Option<i64>) -> Key {
-        Key { native: "BTCUSDT".into(), interval: Interval::H1, limit: 10, end }
+        Key {
+            exchange: Exchange::Binance,
+            native: "BTCUSDT".into(),
+            interval: Interval::H1,
+            limit: 10,
+            end,
+        }
     }
 
     #[test]
     fn serves_from_cache_within_ttl() {
-        let svc = service();
-        svc.store(key(None), Arc::new(vec![]));
-        assert!(svc.lookup(&key(None)).is_some());
-        assert!(svc.lookup(&key(Some(5))).is_none());
+        let c = charts();
+        c.store(key(None), Arc::new(vec![]));
+        assert!(c.lookup(&key(None)).is_some());
+        assert!(c.lookup(&key(Some(5))).is_none());
     }
 
     #[test]
     fn evicts_when_full() {
-        let svc = service();
+        let c = charts();
         for i in 0..=MAX_ENTRIES {
-            svc.store(key(Some(i as i64)), Arc::new(vec![]));
+            c.store(key(Some(i as i64)), Arc::new(vec![]));
         }
-        let len = svc.cache.lock().map(|c| c.len()).unwrap_or_default();
+        let len = c.cache.lock().map(|m| m.len()).unwrap_or_default();
         assert_eq!(len, MAX_ENTRIES);
+    }
+
+    #[tokio::test]
+    async fn unknown_exchanges_are_unsupported() {
+        let pair = Pair {
+            exchange: Exchange::Kraken,
+            base: "BTC".into(),
+            quote: "USD".into(),
+            native: "BTC/USD".into(),
+        };
+        assert!(matches!(
+            charts().candles(&pair, Interval::H1, 10, None).await,
+            Err(ChartError::Unsupported)
+        ));
     }
 }

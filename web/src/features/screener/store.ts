@@ -1,19 +1,37 @@
 import { create } from 'zustand'
 import type { Preset } from '../../lib/api'
 import type { Condition } from '../../lib/protocol/Condition'
+import type { Exchange } from '../../lib/protocol/Exchange'
 import type { Field } from '../../lib/protocol/Field'
 import type { MarketSummary } from '../../lib/protocol/MarketSummary'
 import type { Row } from '../../lib/protocol/Row'
 import type { Screen } from '../../lib/protocol/Screen'
 import { load, save } from '../../lib/storage'
 import type { StreamStatus } from '../../workers/messages'
+import { ALL_COLUMN_IDS } from './columnMeta'
 import { DEFAULT_SCREEN, MAX_CONDITIONS } from './fields'
+import {
+  type ColumnLayout,
+  EMPTY_LAYOUT,
+  moveColumn,
+  normalizeLayout,
+  resizeColumn,
+  toggleHidden,
+} from './layout'
 
 const WATCHLIST_KEY = 'screeners.watchlist'
-const COLUMNS_KEY = 'screeners.hiddenColumns'
+const LAYOUT_KEY = 'screeners.columns'
+/** Before column order and widths, only hidden columns were saved. */
+const OLD_HIDDEN_KEY = 'screeners.hiddenColumns'
 /** Matches nothing; used when the watchlist view is open but empty. */
 const NO_MATCH = ['none:none-none']
-const MAX_WATCHLIST = 300
+export const MAX_WATCHLIST = 300
+
+function savedLayout(): ColumnLayout {
+  const stored = load<unknown>(LAYOUT_KEY, null)
+  if (stored != null) return normalizeLayout(stored, ALL_COLUMN_IDS)
+  return normalizeLayout({ hidden: load<unknown>(OLD_HIDDEN_KEY, []) }, ALL_COLUMN_IDS)
+}
 
 export type View = 'all' | 'watchlist'
 
@@ -27,7 +45,12 @@ interface ScreenerState {
   view: View
   search: string
   watchlist: string[]
-  hiddenColumns: string[]
+  layout: ColumnLayout
+  /**
+   * False while showing a layout from a shared link: it is used for this
+   * visit but not saved over the user's own until they change a column.
+   */
+  layoutOwned: boolean
   rows: Row[]
   total: number
   status: StreamStatus
@@ -35,8 +58,9 @@ interface ScreenerState {
   summary: MarketSummary | null
 
   applyPreset: (preset: Preset) => void
-  loadShared: (name: string, screen: Screen) => void
+  loadShared: (name: string, screen: Screen, layout?: unknown) => void
   setQuotes: (quotes: string[]) => void
+  setExchanges: (exchanges: Exchange[]) => void
   addCondition: (condition: Condition) => void
   removeCondition: (index: number) => void
   clearConditions: () => void
@@ -44,7 +68,14 @@ interface ScreenerState {
   setView: (view: View) => void
   setSearch: (search: string) => void
   toggleWatch: (id: string) => void
+  /** Replaces the watchlist, e.g. with the copy synced to the account. */
+  setWatchlist: (ids: string[]) => void
   toggleColumn: (id: string) => void
+  moveColumn: (id: string, toIndex: number) => void
+  resizeColumn: (id: string, width: number | null) => void
+  resetColumns: () => void
+  /** Applies a layout from the account. */
+  setLayout: (layout: ColumnLayout) => void
   receiveRows: (rows: Row[], total: number) => void
   setStatus: (status: StreamStatus) => void
   setError: (message: string | null) => void
@@ -66,6 +97,11 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
   }
   const edit = (change: (s: Screen) => Screen) =>
     update({ base: change(get().base), activePreset: null, sharedName: null, error: null })
+  const changeLayout = (change: (l: ColumnLayout) => ColumnLayout) => {
+    const layout = change(get().layout)
+    save(LAYOUT_KEY, layout)
+    set({ layout, layoutOwned: true })
+  }
 
   return {
     base: DEFAULT_SCREEN,
@@ -75,7 +111,8 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     view: 'all',
     search: '',
     watchlist,
-    hiddenColumns: load<string[]>(COLUMNS_KEY, []),
+    layout: savedLayout(),
+    layoutOwned: true,
     rows: [],
     total: 0,
     status: 'connecting',
@@ -84,13 +121,19 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
 
     applyPreset: (preset) =>
       update({ base: preset.screen, activePreset: preset.slug, sharedName: null, error: null }),
-    loadShared: (name, screen) =>
+    loadShared: (name, screen, layout) => {
       update({
-        base: { ...screen, ids: [], search: undefined },
+        // Older shared links predate the exchange filter.
+        base: { ...screen, exchanges: screen.exchanges ?? [], ids: [], search: undefined },
         activePreset: null,
         sharedName: name,
-      }),
+      })
+      if (layout != null) {
+        set({ layout: normalizeLayout(layout, ALL_COLUMN_IDS), layoutOwned: false })
+      }
+    },
     setQuotes: (quotes) => edit((s) => ({ ...s, quotes })),
+    setExchanges: (exchanges) => edit((s) => ({ ...s, exchanges })),
     addCondition: (condition) =>
       edit((s) =>
         s.conditions.length >= MAX_CONDITIONS
@@ -115,11 +158,19 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       save(WATCHLIST_KEY, next)
       update({ watchlist: next })
     },
-    toggleColumn: (id) => {
-      const hidden = get().hiddenColumns
-      const next = hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id]
-      save(COLUMNS_KEY, next)
-      set({ hiddenColumns: next })
+    setWatchlist: (ids) => {
+      const next = [...new Set(ids)].slice(-MAX_WATCHLIST)
+      save(WATCHLIST_KEY, next)
+      update({ watchlist: next })
+    },
+    toggleColumn: (id) => changeLayout((l) => toggleHidden(l, id)),
+    moveColumn: (id, toIndex) => changeLayout((l) => moveColumn(l, ALL_COLUMN_IDS, id, toIndex)),
+    resizeColumn: (id, width) => changeLayout((l) => resizeColumn(l, id, width)),
+    resetColumns: () => changeLayout(() => EMPTY_LAYOUT),
+    setLayout: (layout) => {
+      const clean = normalizeLayout(layout, ALL_COLUMN_IDS)
+      save(LAYOUT_KEY, clean)
+      set({ layout: clean, layoutOwned: true })
     },
     receiveRows: (rows, total) => set({ rows, total }),
     setStatus: (status) => set({ status }),

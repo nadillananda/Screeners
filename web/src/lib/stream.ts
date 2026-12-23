@@ -49,6 +49,11 @@ class StreamClient {
     this.post({ kind: 'unwatchCandles' })
   }
 
+  /** New socket with the current cookies, after signing in or out. */
+  reconnect(): void {
+    if (this.worker) this.post({ kind: 'reconnect' })
+  }
+
   private post(msg: ToWorker): void {
     this.start()
     this.worker?.postMessage(msg)

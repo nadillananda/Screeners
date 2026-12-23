@@ -42,9 +42,13 @@ services:
       TRUST_PROXY: "true"
       LOG_FORMAT: json
       RUST_LOG: ${RUST_LOG:-info}
-      QUOTE_ASSETS: ${QUOTE_ASSETS:-USDT,USDC}
+      # Passkeys are bound to this address; set it to the URL people open.
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${WEB_PORT:-8080}}
+      EXCHANGES: ${EXCHANGES:-binance}
+      QUOTE_ASSETS: ${QUOTE_ASSETS:-USDT,USDC,USD}
       TRACK_TOP_N: ${TRACK_TOP_N:-200}
       CANDLE_INTERVAL: ${CANDLE_INTERVAL:-1h}
+      STORE_CANDLES: ${STORE_CANDLES:-true}
       BINANCE_REST_URL: ${BINANCE_REST_URL:-https://data-api.binance.vision}
       BINANCE_WS_URL: ${BINANCE_WS_URL:-wss://data-stream.binance.vision}
     depends_on:

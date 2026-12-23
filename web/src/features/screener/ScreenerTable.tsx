@@ -1,12 +1,26 @@
 import { useTable } from '@tanstack/react-table'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { type CSSProperties, type KeyboardEvent, useMemo, useRef } from 'react'
+import {
+  type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { Row } from '../../lib/protocol/Row'
 import { navigate } from '../../lib/router'
-import { COLUMN_HELP, COLUMN_WIDTH, columns, DEFAULT_WIDTH, features } from './columns'
+import { ALL_COLUMN_IDS, COLUMN_HELP, COLUMN_WIDTH, DEFAULT_WIDTH } from './columnMeta'
+import { columns, features } from './columns'
 import { isField } from './fields'
+import { gridTracks, MAX_WIDTH, MIN_WIDTH, minTableWidth, orderedIds, PINNED } from './layout'
 import styles from './ScreenerTable.module.css'
 import { useScreenerStore } from './store'
+
+type Drop = { id: string; side: 'before' | 'after' }
+const isPinned = (id: string) => (PINNED as readonly string[]).includes(id)
+const byId = new Map(columns.map((c) => [String(c.id), c]))
 
 const ROW_HEIGHT = 34
 const getRowId = (row: Row) => row.id
@@ -18,23 +32,61 @@ export function ScreenerTable() {
   const view = useScreenerStore((s) => s.view)
   const watchCount = useScreenerStore((s) => s.watchlist.length)
   const search = useScreenerStore((s) => s.search)
-  const hidden = useScreenerStore((s) => s.hiddenColumns)
+  const layout = useScreenerStore((s) => s.layout)
   const toggleSort = useScreenerStore((s) => s.toggleSort)
+  const moveColumn = useScreenerStore((s) => s.moveColumn)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [drop, setDrop] = useState<Drop | null>(null)
 
+  const visibleIds = useMemo(
+    () => orderedIds(ALL_COLUMN_IDS, layout).filter((id) => !layout.hidden.includes(id)),
+    [layout],
+  )
   const visibleColumns = useMemo(
-    () => columns.filter((c) => !hidden.includes(String(c.id ?? ''))),
-    [hidden],
+    () => visibleIds.map((id) => byId.get(id)).filter((c) => c !== undefined),
+    [visibleIds],
   )
   const table = useTable({ features, columns: visibleColumns, data: rows, getRowId })
   const modelRows = table.getRowModel().rows
   const gridStyle = useMemo(
     () =>
       ({
-        '--cols': visibleColumns.map((c) => COLUMN_WIDTH[String(c.id)] ?? DEFAULT_WIDTH).join(' '),
+        '--cols': gridTracks(visibleIds, layout, COLUMN_WIDTH, DEFAULT_WIDTH),
+        '--min-width': `${minTableWidth(visibleIds, layout, COLUMN_WIDTH, DEFAULT_WIDTH)}px`,
       }) as CSSProperties,
-    [visibleColumns],
+    [visibleIds, layout],
   )
+
+  // Header drag and drop. Only movable columns take part.
+  const onDragStart = (e: DragEvent<HTMLTableCellElement>, id: string) => {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', id)
+    setDragging(id)
+  }
+  const onDragOver = (e: DragEvent<HTMLTableCellElement>, id: string) => {
+    if (!dragging || dragging === id || isPinned(id)) return
+    e.preventDefault()
+    const box = e.currentTarget.getBoundingClientRect()
+    const side = e.clientX < box.left + box.width / 2 ? 'before' : 'after'
+    if (drop?.id !== id || drop.side !== side) setDrop({ id, side })
+  }
+  const onDrop = (e: DragEvent<HTMLTableCellElement>) => {
+    e.preventDefault()
+    if (dragging && drop) {
+      const rest = orderedIds(ALL_COLUMN_IDS, layout).filter(
+        (id) => !isPinned(id) && id !== dragging,
+      )
+      const at = rest.indexOf(drop.id)
+      if (at >= 0) moveColumn(dragging, drop.side === 'after' ? at + 1 : at)
+    }
+    setDragging(null)
+    setDrop(null)
+  }
+  const endDrag = () => {
+    setDragging(null)
+    setDrop(null)
+  }
 
   const virtualizer = useVirtualizer({
     count: modelRows.length,
@@ -90,6 +142,7 @@ export function ScreenerTable() {
                 const sortable = isField(id)
                 const active = sortable && sort.field === id
                 const help = COLUMN_HELP[id]?.help
+                const movable = !isPinned(id)
                 return (
                   <th
                     key={header.id}
@@ -98,6 +151,14 @@ export function ScreenerTable() {
                     aria-sort={
                       active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined
                     }
+                    draggable={movable}
+                    data-dragging={dragging === id}
+                    data-drop={drop?.id === id ? drop.side : undefined}
+                    onDragStart={movable ? (e) => onDragStart(e, id) : undefined}
+                    onDragOver={(e) => onDragOver(e, id)}
+                    onDragLeave={() => setDrop((d) => (d?.id === id ? null : d))}
+                    onDrop={onDrop}
+                    onDragEnd={endDrag}
                   >
                     {id === 'watch' ? (
                       <span className="visually-hidden">Watchlist</span>
@@ -118,6 +179,7 @@ export function ScreenerTable() {
                         <table.FlexRender header={header} />
                       </span>
                     )}
+                    {id !== 'watch' && <ResizeGrip id={id} label={COLUMN_HELP[id]?.label ?? id} />}
                   </th>
                 )
               })}
@@ -156,5 +218,64 @@ export function ScreenerTable() {
 
       {modelRows.length === 0 && <p className={styles.empty}>{empty}</p>}
     </div>
+  )
+}
+
+const KEY_STEP = 8
+
+/**
+ * Drag a header's right edge to resize the column; arrow keys work when it
+ * has focus (Shift for bigger steps) and a double-click resets it.
+ */
+function ResizeGrip({ id, label }: { id: string; label: string }) {
+  const resize = useScreenerStore((s) => s.resizeColumn)
+  const width = useScreenerStore((s) => s.layout.widths[id])
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    const th = e.currentTarget.parentElement
+    if (!th || e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const grip = e.currentTarget
+    const startX = e.clientX
+    const startWidth = th.getBoundingClientRect().width
+    grip.setPointerCapture(e.pointerId)
+    const move = (ev: globalThis.PointerEvent) => resize(id, startWidth + ev.clientX - startX)
+    const done = () => {
+      grip.removeEventListener('pointermove', move)
+      grip.removeEventListener('pointerup', done)
+      grip.removeEventListener('pointercancel', done)
+    }
+    grip.addEventListener('pointermove', move)
+    grip.addEventListener('pointerup', done)
+    grip.addEventListener('pointercancel', done)
+  }
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    const current = width ?? e.currentTarget.parentElement?.getBoundingClientRect().width ?? 100
+    const step = (e.shiftKey ? 4 : 1) * KEY_STEP
+    resize(id, current + (e.key === 'ArrowRight' ? step : -step))
+  }
+
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a focusable window splitter; <hr> cannot take focus or a value
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={`Resize ${label} column`}
+      aria-valuemin={MIN_WIDTH}
+      aria-valuemax={MAX_WIDTH}
+      aria-valuenow={width}
+      tabIndex={0}
+      className={styles.grip}
+      title="Drag to resize. Double-click to reset."
+      draggable={false}
+      onDragStart={(e) => e.preventDefault()}
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
+      onDoubleClick={() => resize(id, null)}
+    />
   )
 }

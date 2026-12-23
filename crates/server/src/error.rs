@@ -8,7 +8,10 @@ use serde_json::json;
 #[derive(Debug)]
 pub enum ApiError {
     BadRequest(String),
+    Unauthorized,
+    Forbidden,
     NotFound,
+    Conflict(String),
     RateLimited,
     Unavailable(&'static str),
     /// The market data source failed or timed out.
@@ -20,7 +23,12 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
             Self::BadRequest(msg) => (StatusCode::BAD_REQUEST, "bad_request", msg),
+            Self::Unauthorized => {
+                (StatusCode::UNAUTHORIZED, "unauthorized", "please sign in".into())
+            }
+            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden", "not allowed".into()),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "not found".into()),
+            Self::Conflict(msg) => (StatusCode::CONFLICT, "conflict", msg),
             Self::RateLimited => {
                 (StatusCode::TOO_MANY_REQUESTS, "rate_limited", "slow down".into())
             }

@@ -1,0 +1,182 @@
+//! Checks exchange adapters against the real exchanges.
+//!
+//! ```sh
+//! cargo run -p screeners-feeds --example live_check -- binance okx bybit kraken
+//! ```
+//!
+//! For each exchange it runs the real feed for a short while (pairs,
+//! tickers, history, live candles), then pages back in history and opens a
+//! chart stream. Exit code 1 means an adapter reached an exchange but could
+//! not read its data, which is a bug. Network blocks and regional
+//! restrictions are reported but do not fail the run: CI machines sit in
+//! regions that some exchanges refuse.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::time::Duration;
+
+use screeners_core::{Exchange, Interval, MarketEvent};
+use screeners_feeds::hub::{HubEvent, KlineHub};
+use screeners_feeds::spot::SpotConfig;
+use screeners_feeds::{ErrorChain, FeedError, Venue, VenueConfig};
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+const FEED_SECONDS: u64 = 25;
+
+#[derive(Debug)]
+enum Verdict {
+    Ok,
+    Blocked(String),
+    Broken(String),
+}
+
+#[tokio::main]
+async fn main() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let names: Vec<String> = std::env::args().skip(1).collect();
+    let names = if names.is_empty() { vec!["binance".into()] } else { names };
+
+    let mut report = String::from("| Exchange | Result | Details |\n|---|---|---|\n");
+    let mut broken = false;
+    for name in names {
+        let Ok(exchange) = name.parse::<Exchange>() else {
+            eprintln!("unknown exchange {name}");
+            std::process::exit(2);
+        };
+        let (verdict, details) = check(exchange).await;
+        let label = match &verdict {
+            Verdict::Ok => "ok".to_string(),
+            Verdict::Blocked(why) => format!("not reachable ({why})"),
+            Verdict::Broken(why) => {
+                broken = true;
+                format!("BROKEN: {why}")
+            }
+        };
+        println!("{exchange}: {label}\n{details}");
+        let _ = writeln!(report, "| {exchange} | {label} | {} |", details.replace('\n', "<br>"));
+    }
+    println!("\n{report}");
+    if let Ok(path) = std::env::var("GITHUB_STEP_SUMMARY") {
+        let _ = std::fs::write(path, format!("## Live exchange check\n\n{report}"));
+    }
+    if broken {
+        std::process::exit(1);
+    }
+}
+
+/// Network-level failures and regional refusals are not adapter bugs.
+fn classify(err: &FeedError) -> Verdict {
+    let text = ErrorChain(err).to_string();
+    match err {
+        FeedError::Http(e) if e.is_connect() || e.is_timeout() => Verdict::Blocked(text),
+        FeedError::Http(e) if e.status().is_some_and(|s| [403, 451].contains(&s.as_u16())) => {
+            Verdict::Blocked(text)
+        }
+        FeedError::Ws(_) => Verdict::Blocked(text),
+        _ => Verdict::Broken(text),
+    }
+}
+
+async fn check(exchange: Exchange) -> (Verdict, String) {
+    let Some(cfg) = VenueConfig::default_for(exchange) else {
+        return (Verdict::Blocked("no adapter".into()), String::new());
+    };
+    let venue = match Venue::new(exchange, cfg) {
+        Ok(v) => v,
+        Err(err) => return (Verdict::Broken(ErrorChain(&err).to_string()), String::new()),
+    };
+    let mut details = String::new();
+
+    // 1. Pairs, as a reachability probe with a clear error.
+    let quotes = SpotConfig::default().quotes;
+    let pairs = match timeout(Duration::from_secs(30), venue.pairs(&quotes)).await {
+        Ok(Ok(p)) if !p.is_empty() => p,
+        Ok(Ok(_)) => return (Verdict::Broken("no pairs listed".into()), details),
+        Ok(Err(err)) => return (classify(&err), details),
+        Err(_) => return (Verdict::Blocked("timed out listing pairs".into()), details),
+    };
+    let btc = pairs
+        .iter()
+        .find(|p| p.base == "BTC" && (p.quote == "USDT" || p.quote == "USD"))
+        .cloned()
+        .or_else(|| pairs.first().cloned());
+    let _ = writeln!(details, "pairs: {}", pairs.len());
+
+    // 2. The whole feed for a short while.
+    let (tx, mut rx) = mpsc::channel(100_000);
+    let spot = SpotConfig {
+        top_n: 3,
+        backfill: 60,
+        store_interval: Some(Interval::M1),
+        ..SpotConfig::default()
+    };
+    let feed = tokio::spawn(venue.clone().run(spot, tx));
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(FEED_SECONDS);
+    while let Ok(Some(event)) = tokio::time::timeout_at(deadline, rx.recv()).await {
+        let kind = match event {
+            MarketEvent::Listing(_) => "listing",
+            MarketEvent::Ticker { .. } => "ticker",
+            MarketEvent::Candle { closed: true, .. } => "closed candle",
+            MarketEvent::Candle { .. } => "live candle",
+            MarketEvent::Backfill { .. } => "backfill",
+            MarketEvent::Status { connected: true, .. } => "connected",
+            MarketEvent::Status { .. } => "disconnected",
+        };
+        *counts.entry(kind).or_default() += 1;
+    }
+    feed.abort();
+    let _ = writeln!(details, "feed events in {FEED_SECONDS}s: {counts:?}");
+    for needed in ["listing", "ticker", "backfill", "live candle"] {
+        if !counts.contains_key(needed) {
+            return (Verdict::Broken(format!("feed sent no {needed} events")), details);
+        }
+    }
+
+    // 3. History paging and a chart stream on one pair.
+    let Some(pair) = btc else { return (Verdict::Ok, details) };
+    match venue.candles(&pair.native, Interval::H1, 100, None).await {
+        Ok(recent) if !recent.is_empty() => {
+            let first = recent[0].open_time;
+            let older = venue.candles(&pair.native, Interval::H1, 50, Some(first - 1)).await;
+            let _ = writeln!(
+                details,
+                "{} 1h: {} recent, {} older",
+                pair.native,
+                recent.len(),
+                older.map(|o| o.len().to_string()).unwrap_or_else(|e| ErrorChain(&e).to_string())
+            );
+        }
+        Ok(_) => return (Verdict::Broken(format!("no 1h candles for {}", pair.native)), details),
+        Err(err) => return (classify(&err), details),
+    }
+    let hub = KlineHub::spawn(venue.kline_protocol(), 4);
+    match hub.watch(&pair.native, Interval::M1).await {
+        Some(mut watch) => {
+            let got = timeout(Duration::from_secs(30), async {
+                loop {
+                    match watch.events.recv().await {
+                        Ok(HubEvent::Candle { candle, .. }) => break Some(candle.close),
+                        Ok(HubEvent::Reconnected) => {}
+                        Err(_) => break None,
+                    }
+                }
+            })
+            .await;
+            match got {
+                Ok(Some(close)) => {
+                    let _ = writeln!(details, "chart stream: live 1m close {close}");
+                }
+                _ => {
+                    return (
+                        Verdict::Broken("chart stream sent no candle in 30 s".into()),
+                        details,
+                    );
+                }
+            }
+        }
+        None => return (Verdict::Broken("hub refused the watch".into()), details),
+    }
+    (Verdict::Ok, details)
+}

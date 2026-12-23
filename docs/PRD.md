@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | v0.2: screener, charts and sharing shipped; accounts and alerts next |
+| Status | v0.3: passkey accounts, sync, alerts, column layout and candle storage shipped; OKX, Bybit and Kraken adapters built (off by default) |
 | Owner | @nadillananda |
 | Last updated | 2026-12-23 |
 | License | MIT |
@@ -156,8 +156,11 @@ Priorities: **P0** must ship in the MVP, **P1** ships in 1.0, **P2** after 1.0.
 
 ### F3. Columns (P1)
 
-Status: partly shipped. Columns can be hidden and shown from a menu, with
-plain-language help on each header; reorder and resize are next.
+Status: shipped, except per-column indicator settings and column groups.
+Columns can be hidden, moved (drag a header, or Alt + arrow keys in the
+Columns menu) and resized (drag a header's edge, or arrow keys on it). The
+layout is kept in the browser, synced to the account when signed in, and
+saved with a shared screen.
 
 - Pick, reorder and resize columns. Layout is saved with the screen.
 - Indicator settings are part of the column (for example RSI length 14 or 7,
@@ -172,8 +175,10 @@ Top gainers, Top losers, Volume spike (relative volume > 3), Oversold
 
 ### F5. Saved and shared screens (P1)
 
-Status: shipped. The Share button saves the screen and copies a `?s=<slug>`
-link; opening it shows the screen with a "Shared" tag.
+Status: shipped. The Share button saves the screen, with its column layout,
+and copies a `?s=<slug>` link; opening it shows the screen with a "Shared"
+tag. Screens saved while signed in are listed under "My screens", where they
+can be opened, copied or deleted.
 
 - Save a screen (filters, sort, columns) with a name.
 - Every saved screen gets a short link. Opening the link shows the same
@@ -213,21 +218,37 @@ Status: shipped. Built on Lightweight Charts with our own drawing layer
 
 ### F7. Watchlists (P1)
 
-Status: shipped, stored in the browser until accounts exist (ADR 0008).
+Status: shipped. Kept in the browser, and synced to the account when
+signed in (ADR 0008, ADR 0010).
 
 - Star a coin to add it to a watchlist. A watchlist can be used as a filter.
 
 ### F8. Accounts (P1)
 
+Status: shipped with passkeys only (ADR 0010). The email fallback is not
+built: it would need outbound email, and synced passkeys cover most people.
+
 - Sign in with a passkey (WebAuthn). Email magic link as a fallback.
 - No passwords stored. The app works fully without an account.
+- Watchlist, column layout, chart settings and drawings sync while signed in.
+- Manage passkeys, sign out on all devices, delete the account and its data.
 
 ### F9. Alerts (P2)
+
+Status: shipped (ADR 0011): server-side checks, live in-page alerts,
+desktop notifications while a tab is open, and signed webhooks. Web Push
+for when no tab is open is still to do.
 
 - Notify when a coin enters or leaves a screen. Delivery by browser push and
   webhook. Evaluated on the server.
 
 ### F10. Multiple exchanges (P1 / P2)
+
+Status: OKX, Bybit and Kraken spot adapters are built on one shared design
+(ADR 0009) and tested against recorded messages. They are off by default
+until a scheduled live check has passed against each exchange; turn them on
+with `EXCHANGES`. Coinbase needs candles built from trades and is not done.
+Rows show their exchange, and the screener can filter by exchange.
 
 - MVP: Binance spot.
 - 1.0: add Coinbase Exchange, Kraken, OKX and Bybit spot through the same
@@ -241,8 +262,9 @@ Status: shipped, stored in the browser until accounts exist (ADR 0008).
 
 | Source | Use | Transport |
 |---|---|---|
-| Binance spot | MVP feed: 24h mini tickers for all pairs, klines for the top N pairs by volume | WebSocket, REST for backfill |
-| Coinbase, Kraken, OKX, Bybit | 1.0 feeds | WebSocket, REST for backfill |
+| Binance spot | Default feed: 24h mini tickers for all pairs, klines for the top N pairs by volume | WebSocket, REST for backfill |
+| OKX, Bybit, Kraken spot | Built, off by default (`EXCHANGES`) | WebSocket, REST for backfill; Bybit tickers by REST polling |
+| Coinbase | Planned; needs candles built from trades | WebSocket |
 | CoinGecko (free tier) | Market cap and coin metadata, refreshed every 10 minutes | REST |
 
 Only public, unauthenticated endpoints. Each adapter must document the
@@ -293,7 +315,7 @@ Each choice below has an Architecture Decision Record in `docs/adr/`.
 | Backend and market engine | **Rust** (Tokio, Axum) | No garbage collector pauses during bursts of market data, memory safety without a runtime cost, and very low memory per WebSocket connection |
 | Shared library (indicators, filters, protocol types) | **Rust crate** `screeners-core`, no I/O | One source of truth for math and message types. Can be compiled to WebAssembly later for in-browser previews |
 | Hot data ("memory") | **In-process state** owned by one engine task, published as immutable snapshots through a Tokio `watch` channel | Readers never block the writer, and a snapshot is a single pointer swap. No external cache in the hot path |
-| Shared cache and fan-out | **Valkey** (open-source Redis fork) | Sessions, rate-limit counters and pub/sub between server nodes once we run more than one |
+| Shared cache and fan-out | **Valkey** (open-source Redis fork), not used yet | Rate-limit counters and pub/sub between server nodes once we run more than one. Sessions live in PostgreSQL (ADR 0010) |
 | Storage | **PostgreSQL 17 + TimescaleDB** | One database for users, saved screens and candle history. Hypertables and compression keep years of candles cheap to store |
 | Real-time transport | **WebSocket** with **MessagePack** frames | Binary, compact, no code generation step, good libraries in Rust and TypeScript |
 | Frontend | **TypeScript + React + Vite** | Large contributor pool, strong typing, fast dev server |
@@ -303,7 +325,7 @@ Each choice below has an Architecture Decision Record in `docs/adr/`.
 | Charts (F6) | **Lightweight Charts** (Apache-2.0) | Small canvas library. We keep its attribution notice as its license requires |
 | Styling | **CSS Modules + CSS custom properties** | No runtime cost, design tokens in one file, dark and light themes |
 | Chart drawings and indicators | **Own drawing layer** (one series primitive) and **TypeScript indicator math** tested against the Rust reference values | Full control over tools and behavior; chart and table agree |
-| Auth | **Passkeys (webauthn-rs)**, sessions in `HttpOnly` cookies | No passwords to leak |
+| Auth | **Passkeys (webauthn-rs, MPL-2.0)**, sessions in `HttpOnly` cookies | No passwords to leak, nothing secret stored on the server |
 | Reverse proxy and TLS | **Caddy** | Automatic HTTPS, HTTP/2 and HTTP/3, small config |
 | Packaging | **Docker** multi-stage builds, distroless runtime images | Small images with no shell or package manager |
 | CI | **GitHub Actions** | Lint, test, build, `cargo deny`, CodeQL and Dependabot |
@@ -315,14 +337,17 @@ Each choice below has an Architecture Decision Record in `docs/adr/`.
    │
    ▼
  screeners-feeds ── MarketEvent ──► screeners-engine ── Arc<Snapshot> (watch) ──┐
-   adapters per exchange             one task owns state,                        │
-   reconnect + backoff               updates indicators,                         ▼
-                                     publishes every 250 ms          screeners-server (Axum)
-                                                                     ├─ /ws  one task per client:
- PostgreSQL + TimescaleDB ◄─── screeners-store ◄─────────────────────┤        filter, sort, send diff
-   users, screens, candles        sqlx, migrations                    ├─ /api/v1  REST (screens, symbols)
-                                                                     └─ /healthz, /metrics
- Valkey (sessions, multi-node pub/sub) ◄──────────────────────────────┘
+   one runner, an adapter            one task owns state,                        │
+   per exchange, shared              updates indicators,                         ▼
+   candle hub, backoff               publishes every 250 ms          screeners-server (Axum)
+                                     closed 1m candles ──┐           ├─ /ws  one task per client:
+                                                         ▼           │        filter, sort, send diff,
+ PostgreSQL + TimescaleDB ◄─── screeners-store ◄─── candle writer    │        push the user's alerts
+   users, passkeys, sessions,     sqlx, migrations ◄─────────────────┤─ /api/v1  REST: screens, candles,
+   screens, synced data,                                             │           auth, account, alerts
+   alerts, candles                                                   ├─ alert engine (every 5 s)
+                                                                     └─ /healthz, /readyz
+ Valkey (planned: multi-node pub/sub) ◄───────────────────────────────┘
                                                                               │ MessagePack over WSS
                                                                               ▼
                                                     web/ (React)  ◄── Web Worker decodes + merges rows
@@ -344,6 +369,19 @@ Details, crate boundaries and the folder layout are in
 | GET | `/api/v1/candles?pair=&interval=&limit=&end=` | Chart history, newest page cached for 3 s, older pages for 10 min |
 | POST | `/api/v1/screens` | Save a screen, returns it with its share `slug` |
 | GET | `/api/v1/screens/{slug}` | Load a saved screen |
+| POST | `/api/v1/auth/register/start`, `/finish` | Create an account with a passkey |
+| POST | `/api/v1/auth/login/start`, `/finish` | Sign in with a passkey |
+| POST | `/api/v1/auth/logout` | End this session |
+| GET, PATCH, DELETE | `/api/v1/me` | The account: read, rename, delete with all its data |
+| POST | `/api/v1/me/sign-out-everywhere` | End every session |
+| POST, DELETE | `/api/v1/me/passkeys/start`, `/finish`, `/{id}` | Add or remove a passkey (never the last one) |
+| GET, PUT, DELETE | `/api/v1/me/data/{key}`, `GET /api/v1/me/data?prefix=` | Synced documents: watchlist, layout, chart settings, drawings |
+| GET, DELETE | `/api/v1/me/screens`, `/{slug}` | The user's saved screens |
+| GET, POST, PATCH, DELETE | `/api/v1/me/alerts`, `/{id}` | Alerts and their webhooks |
+| GET | `/api/v1/me/alerts/events?limit=` | What alerts fired, newest first |
+
+Writes need a matching `Origin` header (see section 12). Sign-up and
+sign-in have their own stricter per-IP limit.
 
 ### WebSocket `/ws`
 
@@ -359,6 +397,7 @@ Server to client: `snapshot { seq, total, rows }` on subscribe,
 `candle { pair_id, interval, candle, closed }` and `pair_row { row }` for
 the open chart, `resync_candles` after an upstream gap,
 `summary { summary }` on connect and at most every 2 s,
+`alert { alert }` for the signed-in user's alerts,
 `error { code, message }` and `pong`.
 
 Every message type is defined once in `screeners-core::protocol` and the
@@ -376,10 +415,15 @@ TypeScript types are generated from it with `ts-rs`.
   typed structs. A screen is capped at 20 conditions and 500 rows of output so
   one client cannot make the server do unbounded work.
 - **Rate limits**: per-IP limits on REST and on WebSocket subscribe messages.
-- **Auth**: passkeys, `HttpOnly; Secure; SameSite=Lax` session cookies,
-  CSRF token on state-changing REST calls.
+- **Auth**: passkeys with user verification, `HttpOnly; SameSite=Lax`
+  session cookies (`Secure` in production), only a SHA-256 hash of each
+  session token stored. Every state-changing request must carry a matching
+  `Origin`; a request with the session cookie and no `Origin` is refused.
+- **Webhooks**: https only, every resolved address must be public, the
+  connection is pinned to the checked address, no redirects, short
+  timeouts, signed with a per-alert secret (ADR 0011).
 - **Data**: we store no exchange keys and no payment data. User records hold a
-  display name, passkey public keys and optional email.
+  display name and passkey public keys. No email.
 - **Supply chain**: `cargo deny` (licenses, advisories, duplicate crates),
   `pnpm audit`, Dependabot (Cargo, npm, Docker and GitHub Actions), CodeQL,
   lockfiles committed.
@@ -394,8 +438,10 @@ TypeScript types are generated from it with `ts-rs`.
 | Live state (tickers, open bars, indicators) | Engine memory | Rebuilt on start from backfill |
 | 1m candles | TimescaleDB hypertable | 30 days, compressed after 2 days |
 | 1h and 1d candles | Continuous aggregates | Kept indefinitely |
-| Users, passkeys, screens, watchlists | PostgreSQL | Until the user deletes them |
-| Sessions, rate-limit counters | Valkey | TTL based |
+| Users, passkeys, screens, synced settings, alerts | PostgreSQL | Until the user deletes them |
+| Sessions | PostgreSQL | 30 days; expired rows removed hourly |
+| Alert events | PostgreSQL | 30 days |
+| Rate-limit counters | Server memory (Valkey once there are several nodes) | One minute windows |
 
 Backups: daily `pg_dump` in the reference deployment, documented in
 `infra/README.md`.
@@ -419,10 +465,10 @@ Backups: daily `pg_dump` in the reference deployment, documented in
 | M0 Research | Terms check and research notes | Done: notes 0001 to 0004 |
 | M1 Data pipeline | Binance adapter, engine, indicators, `/ws` snapshots | Done |
 | M2 Screener UI (MVP) | F1, F2, F4, summary strip, search, tabs | Done |
-| M3 Persistence | Postgres, saved screens, share links, columns (F3, F5) | Mostly done: column reorder and resize left |
-| M4 Accounts and chart | Chart (F6) and watchlists (F7) done; passkeys (F8) next | Security review checklist complete |
-| M5 1.0 | Four more exchanges, multi-timeframe, hardening | Load test at 5,000 clients, docs complete |
-| Later | Alerts, merged multi-exchange rows, WASM previews | |
+| M3 Persistence | Postgres, saved screens, share links, columns (F3, F5), candle storage | Done |
+| M4 Accounts and chart | Chart (F6), watchlists (F7), passkeys and sync (F8), alerts (F9) | Done: passkey, sync and alert flows tested end to end in a browser |
+| M5 1.0 | More exchanges (OKX, Bybit, Kraken built; Coinbase left), multi-timeframe, hardening | Live check green for each exchange, load test at 5,000 clients, docs complete |
+| Later | Web Push alerts, email sign-in fallback, merged multi-exchange rows, WASM previews | |
 
 ## 16. How we measure success
 

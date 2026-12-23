@@ -3,14 +3,23 @@ import { icons } from '../../components/icons'
 import { Menu } from '../../components/Menu'
 import ui from '../../components/ui.module.css'
 import { type Preset, saveScreen } from '../../lib/api'
+import { exchangeName } from '../../lib/exchanges'
+import type { Exchange } from '../../lib/protocol/Exchange'
 import type { Field } from '../../lib/protocol/Field'
+import { useAccountStore } from '../account/store'
+import { CreateAlertDialog } from '../alerts/CreateAlertDialog'
 import styles from './Controls.module.css'
-import { COLUMN_HELP, OPTIONAL_COLUMNS } from './columns'
+import { ALL_COLUMN_IDS, COLUMN_HELP, OPTIONAL_COLUMNS } from './columnMeta'
 import { describeCondition, FIELDS, MAX_CONDITIONS, makeRule, OPS, type Op } from './fields'
+import { isDefaultLayout, orderedIds } from './layout'
 import { useScreenerStore } from './store'
 
 const TABS: readonly { label: string; quotes: string[]; title: string }[] = [
-  { label: 'USD', quotes: ['USDT', 'USDC'], title: 'Pairs priced in USDT or USDC' },
+  {
+    label: 'USD',
+    quotes: ['USDT', 'USDC', 'USD'],
+    title: 'Pairs priced in US dollars or USD stablecoins',
+  },
   { label: 'USDT', quotes: ['USDT'], title: 'Pairs priced in USDT' },
   { label: 'USDC', quotes: ['USDC'], title: 'Pairs priced in USDC' },
   { label: 'All', quotes: [], title: 'Every tracked pair' },
@@ -33,14 +42,24 @@ export function ScreenerControls({
   const setView = useScreenerStore((s) => s.setView)
   const removeCondition = useScreenerStore((s) => s.removeCondition)
   const clearConditions = useScreenerStore((s) => s.clearConditions)
+  const accountStatus = useAccountStore((s) => s.status)
+  const openAccount = useAccountStore((s) => s.open)
   const [adding, setAdding] = useState(false)
+  const [alerting, setAlerting] = useState(false)
   const quoteKey = base.quotes.join(',')
+  const screenName = () =>
+    sharedName ?? presets.find((p) => p.slug === activePreset)?.name ?? 'Custom screen'
+
+  const alert = () => {
+    if (accountStatus === 'signedIn') setAlerting(true)
+    else openAccount('signIn', 'Sign in to get alerts. All it takes is a passkey.')
+  }
 
   const share = async () => {
-    const preset = presets.find((p) => p.slug === activePreset)
-    const name = sharedName ?? preset?.name ?? 'Custom screen'
+    const name = screenName()
+    const { layout } = useScreenerStore.getState()
     try {
-      const saved = await saveScreen(name, base)
+      const saved = await saveScreen(name, base, isDefaultLayout(layout) ? undefined : layout)
       const url = `${window.location.origin}${window.location.pathname}?s=${saved.slug}`
       await navigator.clipboard?.writeText(url)
       onToast('Link copied. Anyone with it sees this screen.')
@@ -96,6 +115,7 @@ export function ScreenerControls({
         </div>
 
         <SearchBox />
+        <ExchangeMenu />
 
         <span className={styles.spacer} />
 
@@ -121,7 +141,21 @@ export function ScreenerControls({
           {icons.link}
           <span className={styles.hideSmall}>Share</span>
         </button>
+        {accountStatus !== 'off' && accountStatus !== 'loading' && (
+          <button
+            type="button"
+            className={ui.button}
+            onClick={alert}
+            title="Get told when a coin starts or stops matching this screen"
+          >
+            {icons.bell}
+            <span className={styles.hideSmall}>Alert</span>
+          </button>
+        )}
       </div>
+      {alerting && (
+        <CreateAlertDialog defaultName={screenName()} onClose={() => setAlerting(false)} />
+      )}
 
       {(base.conditions.length > 0 || adding) && (
         <div className={styles.row}>
@@ -204,9 +238,84 @@ function SearchBox() {
   )
 }
 
+/** Selectors must return stable values; a fresh `[]` each render loops forever. */
+const NO_EXCHANGES: Exchange[] = []
+
+/** Shown only when more than one exchange is live. */
+function ExchangeMenu() {
+  const live = useScreenerStore((s) => s.summary?.exchanges ?? NO_EXCHANGES)
+  const chosen = useScreenerStore((s) => s.base.exchanges)
+  const setExchanges = useScreenerStore((s) => s.setExchanges)
+  if (live.length < 2) return null
+  const label =
+    chosen.length === 0
+      ? 'All exchanges'
+      : chosen.length === 1
+        ? exchangeName(chosen[0] as Exchange)
+        : `${chosen.length} exchanges`
+  const toggle = (ex: Exchange) =>
+    setExchanges(chosen.includes(ex) ? chosen.filter((e) => e !== ex) : [...chosen, ex])
+
+  return (
+    <Menu
+      label="Exchanges"
+      trigger={(t) => (
+        <button type="button" className={ui.button} {...t} aria-pressed={chosen.length > 0}>
+          {label}
+          {icons.chevronDown}
+        </button>
+      )}
+    >
+      {() => (
+        <>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={chosen.length === 0}
+            className={ui.menuItem}
+            onClick={() => setExchanges([])}
+          >
+            <span className={styles.check} aria-hidden="true">
+              {chosen.length === 0 ? '✓' : ''}
+            </span>
+            All exchanges
+          </button>
+          {live.map((ex) => (
+            <button
+              key={ex}
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={chosen.includes(ex)}
+              className={ui.menuItem}
+              onClick={() => toggle(ex)}
+            >
+              <span className={styles.check} aria-hidden="true">
+                {chosen.includes(ex) ? '✓' : ''}
+              </span>
+              {exchangeName(ex)}
+            </button>
+          ))}
+        </>
+      )}
+    </Menu>
+  )
+}
+
 function ColumnsMenu() {
-  const hidden = useScreenerStore((s) => s.hiddenColumns)
+  const layout = useScreenerStore((s) => s.layout)
   const toggleColumn = useScreenerStore((s) => s.toggleColumn)
+  const moveColumn = useScreenerStore((s) => s.moveColumn)
+  const resetColumns = useScreenerStore((s) => s.resetColumns)
+  const ids = orderedIds(ALL_COLUMN_IDS, layout).filter((id) => OPTIONAL_COLUMNS.includes(id))
+
+  // Moving re-orders the list, which can drop focus; put it back.
+  const move = (id: string, to: number) => {
+    moveColumn(id, to)
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-column-item="${id}"]`)?.focus(),
+    )
+  }
+
   return (
     <Menu
       label="Columns"
@@ -218,27 +327,76 @@ function ColumnsMenu() {
         </button>
       )}
     >
-      {() =>
-        OPTIONAL_COLUMNS.map((id) => {
-          const meta = COLUMN_HELP[id]
-          return (
-            <button
-              key={id}
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={!hidden.includes(id)}
-              className={ui.menuItem}
-              title={meta?.help}
-              onClick={() => toggleColumn(id)}
-            >
-              <span className={styles.check} aria-hidden="true">
-                {hidden.includes(id) ? '' : '✓'}
-              </span>
-              {meta?.label ?? id}
-            </button>
-          )
-        })
-      }
+      {(close) => (
+        <>
+          <p className={styles.menuNote}>
+            Drag a header to move it, or its edge to resize. Alt + arrow keys move the focused
+            column.
+          </p>
+          {ids.map((id, i) => {
+            const meta = COLUMN_HELP[id]
+            const label = meta?.label ?? id
+            const shown = !layout.hidden.includes(id)
+            return (
+              <div key={id} className={styles.columnRow}>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={shown}
+                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                  data-column-item={id}
+                  className={ui.menuItem}
+                  title={meta?.help}
+                  onClick={() => toggleColumn(id)}
+                  onKeyDown={(e) => {
+                    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+                    e.preventDefault()
+                    move(id, i + (e.key === 'ArrowUp' ? -1 : 1))
+                  }}
+                >
+                  <span className={styles.check} aria-hidden="true">
+                    {shown ? '✓' : ''}
+                  </span>
+                  {label}
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  className={styles.moveButton}
+                  aria-label={`Move ${label} up`}
+                  disabled={i === 0}
+                  onClick={() => move(id, i - 1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  className={styles.moveButton}
+                  aria-label={`Move ${label} down`}
+                  disabled={i === ids.length - 1}
+                  onClick={() => move(id, i + 1)}
+                >
+                  ↓
+                </button>
+              </div>
+            )
+          })}
+          <button
+            type="button"
+            role="menuitem"
+            className={`${ui.menuItem} ${styles.menuReset}`}
+            disabled={isDefaultLayout(layout)}
+            onClick={() => {
+              resetColumns()
+              close()
+            }}
+          >
+            {icons.reset}
+            Reset columns
+          </button>
+        </>
+      )}
     </Menu>
   )
 }

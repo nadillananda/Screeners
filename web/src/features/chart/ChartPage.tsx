@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { icons } from '../../components/icons'
 import ui from '../../components/ui.module.css'
-import { formatPct, formatPrice, formatVolume } from '../../lib/format'
+import { formatPct, formatPrice, formatVolume, splitPair } from '../../lib/format'
 import type { Interval } from '../../lib/protocol/Interval'
 import type { Row } from '../../lib/protocol/Row'
 import { navigate } from '../../lib/router'
@@ -17,18 +17,13 @@ import { IndicatorsDialog } from './IndicatorsDialog'
 import { Legend } from './Legend'
 import { SymbolPanel } from './SymbolPanel'
 import { useChartStore } from './store'
+import { startChartSync } from './sync'
 import { INTERVALS } from './types'
 import { useChart } from './useChart'
 
 interface Props {
   pairId: string
   tf: Interval | null
-}
-
-function splitPair(id: string): { base: string; quote: string; exchange: string } {
-  const [exchange = '', rest = ''] = id.split(':')
-  const [base = rest, quote = ''] = rest.split('-')
-  return { base, quote, exchange }
 }
 
 export function ChartPage({ pairId, tf }: Props) {
@@ -46,6 +41,9 @@ export function ChartPage({ pairId, tf }: Props) {
   const [dialog, setDialog] = useState<{ focus: string | null } | null>(null)
   const [note, setNote] = useState<{ drawing: Drawing; at: Pt } | null>(null)
   const [panelOpen, setPanelOpen] = useState(true)
+
+  // Settings and drawings follow the account while signed in.
+  useEffect(() => startChartSync(), [])
   const [fullscreen, setFullscreen] = useState(false)
   const [reload, setReload] = useState(0)
   const { base, quote, exchange } = splitPair(pairId)

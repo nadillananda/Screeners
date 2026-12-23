@@ -3,11 +3,18 @@
 //! All SQL lives in this crate. Queries use runtime-checked `sqlx::query`
 //! calls so the workspace builds without a live database.
 
+mod accounts;
+mod alerts;
+mod candles;
 mod screens;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
+pub use accounts::{MAX_USER_KEYS, StoredPasskey, User};
+pub use alerts::{
+    Alert, AlertEventRow, AlertPatch, MAX_ALERTS, MAX_WEBHOOK_FAILURES, NewAlertEvent,
+};
 pub use screens::SavedScreen;
 
 #[derive(Debug, thiserror::Error)]

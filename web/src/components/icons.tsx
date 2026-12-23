@@ -226,6 +226,36 @@ export const icons = {
       <path d="M7.7 4v12M12.3 4v12" />
     </Icon>
   ),
+  bell: (
+    <Icon>
+      <path d="M10 3.5a4.5 4.5 0 00-4.5 4.5v2.7L4 13.6h12l-1.5-2.9V8A4.5 4.5 0 0010 3.5z" />
+      <path d="M8.2 16a1.9 1.9 0 003.6 0" />
+    </Icon>
+  ),
+  user: (
+    <Icon>
+      <circle cx="10" cy="7" r="3.2" />
+      <path d="M3.8 16.5c.9-3 3.3-4.6 6.2-4.6s5.3 1.6 6.2 4.6" />
+    </Icon>
+  ),
+  key: (
+    <Icon>
+      <circle cx="6.8" cy="10" r="3.3" />
+      <path d="M10.1 10H17M14.4 10v2.7M16.8 10v2" />
+    </Icon>
+  ),
+  copy: (
+    <Icon>
+      <rect x="7" y="7" width="9" height="9" rx="1.5" />
+      <path d="M13 7V5.5A1.5 1.5 0 0011.5 4h-6A1.5 1.5 0 004 5.5v6A1.5 1.5 0 005.5 13H7" />
+    </Icon>
+  ),
+  signOut: (
+    <Icon>
+      <path d="M8 4H5.5A1.5 1.5 0 004 5.5v9A1.5 1.5 0 005.5 16H8" />
+      <path d="M11.5 6.5L15 10l-3.5 3.5M15 10H8" />
+    </Icon>
+  ),
   link: (
     <Icon>
       <path d="M8.5 11.5a3 3 0 004.2 0l2.6-2.6a3 3 0 00-4.2-4.2l-.9.9" />

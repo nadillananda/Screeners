@@ -7,7 +7,7 @@
 
 .table {
   display: block;
-  min-width: 860px;
+  min-width: var(--min-width, 860px);
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
@@ -65,6 +65,55 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: inherit;
+}
+
+/* Holds the resize grip. The pinned cells below are sticky, which also works. */
+.headerCell {
+  position: relative;
+}
+
+.headerCell[draggable="true"] {
+  cursor: grab;
+}
+
+.headerCell[data-dragging="true"] {
+  opacity: 0.45;
+}
+
+.headerCell[data-drop="before"] {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.headerCell[data-drop="after"] {
+  box-shadow: inset -2px 0 0 var(--accent);
+}
+
+/* A thin line with a wider invisible hit area for the pointer. */
+.grip {
+  position: absolute;
+  z-index: 1;
+  top: 7px;
+  right: 0;
+  bottom: 7px;
+  width: 9px;
+  border-inline: 4px solid transparent;
+  background: var(--border);
+  background-clip: padding-box;
+  cursor: col-resize;
+  opacity: 0;
+  touch-action: none;
+}
+
+.grip:hover,
+.grip:focus-visible,
+.grip:active {
+  background-color: var(--accent);
+  opacity: 1;
+  outline: none;
+}
+
+.headerCell:hover .grip {
+  opacity: 1;
 }
 
 /* Star and symbol columns: left aligned and pinned while scrolling sideways. */
@@ -174,6 +223,14 @@
 .quote {
   color: var(--text-muted);
   font-size: var(--text-xs);
+}
+
+.exchange {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 .up {
