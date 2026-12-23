@@ -4,8 +4,10 @@
 //!   passkey, and signs in by picking a passkey; no username is typed.
 //! - Ceremony state (the challenge between "start" and "finish") lives in
 //!   memory for five minutes, keyed by a random id in a short-lived cookie.
-//! - Sessions are random 256-bit tokens in an `HttpOnly` cookie. The
-//!   database stores only their SHA-256 hash.
+//! - Sessions are random 256-bit tokens in an `HttpOnly`, `Secure` cookie.
+//!   The database stores only their SHA-256 hash. Browsers accept `Secure`
+//!   cookies from `http://localhost` too, so local development still works
+//!   (older Safari releases are the exception).
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -42,7 +44,6 @@ pub enum Ceremony {
 pub struct Auth {
     pub webauthn: Webauthn,
     ceremonies: Mutex<HashMap<String, (Instant, Ceremony)>>,
-    secure_cookies: bool,
 }
 
 impl Auth {
@@ -56,11 +57,7 @@ impl Auth {
             // Local development runs on several ports (Vite, Docker).
             .allow_any_port(local)
             .build()?;
-        Ok(Self {
-            webauthn,
-            ceremonies: Mutex::new(HashMap::new()),
-            secure_cookies: public_url.scheme() == "https",
-        })
+        Ok(Self { webauthn, ceremonies: Mutex::new(HashMap::new()) })
     }
 
     /// Stores a ceremony and returns the cookie that refers to it.
@@ -101,7 +98,7 @@ impl Auth {
         Cookie::build((name, value))
             .path("/")
             .http_only(true)
-            .secure(self.secure_cookies)
+            .secure(true)
             .same_site(same_site)
             .max_age(max_age)
             .build()

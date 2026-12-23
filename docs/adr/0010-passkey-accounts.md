@@ -28,8 +28,11 @@ or run an email service.
 - The challenge between "start" and "finish" lives in server memory for
   five minutes, keyed by a random id in a short-lived `SameSite=Strict`
   cookie. It is used once.
-- A session is a random 256-bit token in an `HttpOnly`, `SameSite=Lax`
-  cookie (`Secure` when `PUBLIC_URL` is https), valid for 30 days. The
+- A session is a random 256-bit token in an `HttpOnly`, `Secure`,
+  `SameSite=Lax` cookie, valid for 30 days. Browsers also accept `Secure`
+  cookies from `http://localhost`, so development works without TLS;
+  older Safari releases do not, so use another browser for local work
+  there. The
   database stores only its SHA-256 hash, so a database leak does not leak
   live sessions. Expired rows are removed hourly.
 - CSRF: every state-changing request must carry an `Origin` that matches the

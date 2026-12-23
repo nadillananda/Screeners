@@ -16,6 +16,11 @@ make dev-server             # terminal 1
 make dev-web                # terminal 2, open http://localhost:5173
 ```
 
+Passkeys work on `http://localhost` (any port) without TLS. Session cookies
+are always marked `Secure`; Chrome, Edge and Firefox accept that on
+localhost, but older Safari releases drop the cookie there, so use one of
+the others when testing sign-in locally.
+
 ## Before you open a PR
 
 ```bash

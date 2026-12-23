@@ -16,8 +16,7 @@ front, the Rust server, and PostgreSQL with TimescaleDB.
 
    `PUBLIC_URL` must be the exact address people open. Passkeys are bound
    to that host name, so changing the domain later means users have to make
-   new passkeys. With an https address the session cookie is also marked
-   `Secure`.
+   new passkeys.
 
 3. Publish ports 80 and 443 for the `web` service instead of 8080. A
    `compose.override.yaml` keeps your change out of git:

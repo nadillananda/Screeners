@@ -419,8 +419,8 @@ TypeScript types are generated from it with `ts-rs`.
   typed structs. A screen is capped at 20 conditions and 500 rows of output so
   one client cannot make the server do unbounded work.
 - **Rate limits**: per-IP limits on REST and on WebSocket subscribe messages.
-- **Auth**: passkeys with user verification, `HttpOnly; SameSite=Lax`
-  session cookies (`Secure` in production), only a SHA-256 hash of each
+- **Auth**: passkeys with user verification, `HttpOnly; Secure;
+  SameSite=Lax` session cookies, only a SHA-256 hash of each
   session token stored. Every state-changing request must carry a matching
   `Origin`; a request with the session cookie and no `Origin` is refused.
 - **Webhooks**: https only, every resolved address must be public, the
