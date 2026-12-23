@@ -31,7 +31,7 @@ time = { version = "0.3.47", features = ["serde", "formatting", "parsing"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal", "net"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "trace", "timeout", "limit", "set-header", "compression-gzip", "compression-br"] }
+tower-http = { version = "0.7", features = ["cors", "trace", "timeout", "limit", "set-header", "compression-gzip", "compression-br"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 ts-rs = "10"
