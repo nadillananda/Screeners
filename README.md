@@ -1,47 +1,71 @@
-# Screeners
+<div align="center">
 
-An open-source crypto screener you can run yourself. A live table of coins
-that you filter and sort by price action and technical indicators, updating
-in place as the market moves.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/logo-dark.svg">
+  <img src="docs/assets/brand/logo-light.svg" alt="Screeners" height="56">
+</picture>
 
-The product is modeled on how the TradingView screener behaves. We study
-that behavior from the outside with [REA](https://github.com/morluto/rea),
-write it down in our own words, and build our own version from those notes.
-No TradingView code, data or assets are used, and the app never contacts
-TradingView. Prices come straight from public exchange APIs.
+**An open-source crypto screener with live charts that you can run yourself.**
 
-> Status: early. The data pipeline and the live table work. Saved screens,
-> accounts and more exchanges are on the [roadmap](docs/PRD.md#15-milestones).
+Filter and sort coins by price action and indicators, then open any coin in a
+full chart with indicators and drawing tools. Everything updates live.
 
-![Screeners showing the top gainers screen with live prices, 24h change, volume, RSI, EMA distance, ATR and relative volume](docs/assets/screener.jpg)
+</div>
 
-## What it does today
+![The screener: market summary strip, preset screens, filters and a live table of coins](docs/assets/screener.jpg)
 
-- Live 24h stats for every Binance spot pair in the quote assets you pick
-- RSI 14, EMA 20/50 distance, ATR 14 and relative volume for the top 200 pairs
-  by volume, updating with the open candle
-- Server-side filters (`>`, `>=`, `<`, `<=`, `between`) and sorting
-- Saved screens with short share links (REST API; the UI for it is next)
-- Rows from a dropped exchange feed stay visible and are marked stale
-- Five preset screens: top gainers, top losers, volume spike, oversold,
-  overbought
-- Smooth with thousands of rows: the WebSocket runs in a Web Worker and the
-  table is virtualized
-- Colorblind-safe palette toggle, keyboard shortcut `/` to add a filter
+![A BTC/USDT chart on the 4 hour timeframe with a Fibonacci retracement, a trend line, EMAs, RSI and MACD](docs/assets/chart.jpg)
+
+> Status: early but usable. The screener, charts, saved screens and share
+> links work. Accounts, alerts and more exchanges are on the
+> [roadmap](docs/PRD.md#15-milestones).
+
+## What you can do
+
+**Screen the market**
+
+- Live 24h stats for every Binance spot pair in USDT and USDC
+- RSI 14, distance from EMA 20 and EMA 50, ATR 14 and relative volume for the
+  200 most traded pairs, updating with the open candle
+- Presets (top gainers, top losers, volume spike, oversold, overbought), quick
+  quote tabs, search with the `/` key, and custom filters
+- A summary strip with market breadth, 24h volume and an average-RSI gauge
+- A watchlist with stars, choose your columns, and share any screen as a link
+
+**Chart any coin**
+
+- Timeframes from 1 minute to 1 week; candles, hollow candles, bars, line,
+  area and Heikin Ashi; linear, log and percent scales
+- Indicators: volume, SMA, EMA, WMA, Bollinger Bands, VWAP, Parabolic SAR,
+  RSI, MACD, Stochastic, ATR, OBV and CCI, each with its own settings
+- Drawing tools: trend line, ray, extended line, horizontal line and ray,
+  vertical line, parallel channel, rectangle, Fibonacci retracement, measure,
+  long and short position, and text notes
+- Magnet snapping, undo and redo, lock and hide, and drawings saved per coin
+- Older history loads as you scroll back; save the chart as an image
+
+**Use it comfortably**
+
+- Dark and light themes, a colorblind-safe palette, full keyboard use
+- Works on phones: tables scroll sideways with the symbol column pinned
+- Chart shortcuts: `T` trend line, `H` horizontal line, `R` rectangle,
+  `F` Fibonacci, `M` measure, `N` note, `Esc` cancel, `Del` remove,
+  `Ctrl`/`Cmd` + `Z` undo
 
 ## Quick start
 
 You need Docker.
 
 ```bash
-git clone https://github.com/nadillananda/screeners.git
-cd screeners
+git clone https://github.com/nadillananda/Screeners.git
+cd Screeners
 cp .env.example .env        # set POSTGRES_PASSWORD
 docker compose up --build
 ```
 
-Open <http://localhost:8080>. The first numbers show up within a few seconds;
-indicators fill in once candle history has loaded.
+Open <http://localhost:8080>. Prices show up within seconds and indicators
+fill in once history has loaded. If port 8080 is taken, run
+`WEB_PORT=8088 docker compose up --build` instead.
 
 Prices come from Binance's public market-data hosts by default. To use the
 main Binance hosts instead, see `.env.example`.
@@ -64,21 +88,22 @@ TypeScript protocol types after you change Rust message types.
 | Market engine and API | Rust, Tokio, Axum |
 | Indicators, screen logic, protocol | `screeners-core`, a Rust crate with no I/O |
 | Live state | One engine task, immutable snapshots over a `watch` channel |
-| Wire format | MessagePack over WebSocket, types generated for TypeScript with `ts-rs` |
+| Chart data | Cached history over REST, live candles from a shared exchange stream |
+| Wire format | MessagePack over WebSocket, TypeScript types generated with `ts-rs` |
 | Web | React, TypeScript, Vite, TanStack Table and Virtual, Zustand |
+| Charts | Lightweight Charts v5 with our own drawing layer and indicator math |
 | Storage | PostgreSQL 17 with TimescaleDB |
-| Cache and fan-out (planned) | Valkey |
 | Edge | Caddy with automatic HTTPS and a strict CSP |
 
 ```
 crates/core     types, indicators, screens, protocol (no I/O)
-crates/feeds    exchange adapters
-crates/engine   live state, snapshots, per-client views
+crates/feeds    exchange adapters, chart history client, live candle hub
+crates/engine   live state, snapshots, per-client views, market summary
 crates/store    PostgreSQL and migrations
-crates/server   the binary: HTTP, WebSocket, config, limits
-web/            React client
+crates/server   the binary: HTTP, WebSocket, candle cache, limits
+web/            React client (features/screener, features/chart)
 infra/          Dockerfiles and Caddy config
-docs/           PRD, architecture, decision records, research notes
+docs/           PRD, architecture, decision records, research notes, brand
 ```
 
 More detail:
@@ -86,15 +111,25 @@ More detail:
 - [Product requirements](docs/PRD.md)
 - [Architecture](docs/architecture.md)
 - [Decision records](docs/adr/README.md)
-- [Research playbook with REA](docs/research/README.md)
+- [Research notes](docs/research/README.md)
+- [Brand and logo](docs/assets/brand/README.md)
 - [Deployment notes](infra/README.md)
+
+## About this project
+
+Screeners is independent. It is not affiliated with any trading platform and
+does not copy one. Its tools (candlestick charts, trend lines, Fibonacci
+levels, RSI and so on) are standard in trading software and are built here
+from their public definitions. We use [REA](https://github.com/morluto/rea)
+to study our own app, and only look at other sites as ordinary visitors when
+their terms allow it. See [DISCLAIMER.md](DISCLAIMER.md).
 
 ## Contributing
 
-Bug reports, research notes and pull requests are welcome. Start with
-[CONTRIBUTING.md](CONTRIBUTING.md). Please read the clean-room rules before
-doing any research work.
+Bug reports, ideas and pull requests are welcome. Start with
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE). Not financial advice. See [DISCLAIMER.md](DISCLAIMER.md).
+[MIT](LICENSE). Not financial advice. Third-party licenses are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

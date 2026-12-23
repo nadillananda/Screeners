@@ -11,6 +11,8 @@ pub enum ApiError {
     NotFound,
     RateLimited,
     Unavailable(&'static str),
+    /// The market data source failed or timed out.
+    Upstream,
     Internal,
 }
 
@@ -25,6 +27,11 @@ impl IntoResponse for ApiError {
             Self::Unavailable(what) => {
                 (StatusCode::SERVICE_UNAVAILABLE, "unavailable", format!("{what} is not available"))
             }
+            Self::Upstream => (
+                StatusCode::BAD_GATEWAY,
+                "upstream",
+                "the market data source did not answer, try again shortly".into(),
+            ),
             Self::Internal => {
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", "something went wrong".into())
             }

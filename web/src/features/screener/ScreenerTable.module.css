@@ -14,8 +14,8 @@
 
 .row {
   display: grid;
-  grid-template-columns: minmax(130px, 1.4fr) repeat(8, minmax(84px, 1fr));
-  height: 32px;
+  grid-template-columns: var(--cols);
+  height: 34px;
   align-items: center;
   border-bottom: 1px solid var(--border);
 }
@@ -43,8 +43,17 @@
   top: 0;
 }
 
-.body .row:hover {
+.body .row {
+  cursor: pointer;
+}
+
+.body .row:hover,
+.body .row:focus-visible {
   background: var(--bg-hover);
+}
+
+.body .row:focus-visible {
+  outline-offset: -2px;
 }
 
 .cell,
@@ -58,22 +67,76 @@
   font-weight: inherit;
 }
 
-/* Symbol column: left aligned and pinned while scrolling sideways. */
-.cell:first-child,
-.headerCell:first-child {
+/* Star and symbol columns: left aligned and pinned while scrolling sideways. */
+.cell:nth-child(-n + 2),
+.headerCell:nth-child(-n + 2) {
   position: sticky;
-  left: 0;
   z-index: 1;
   text-align: start;
   background: inherit;
 }
 
-.body .cell:first-child {
+.cell:first-child,
+.headerCell:first-child {
+  left: 0;
+  padding-inline: 4px 0;
+}
+
+.cell:nth-child(2),
+.headerCell:nth-child(2) {
+  left: 36px;
+}
+
+.body .cell:nth-child(-n + 2) {
   background: var(--bg);
 }
 
-.body .row:hover .cell:first-child {
+.body .row:hover .cell:nth-child(-n + 2),
+.body .row:focus-visible .cell:nth-child(-n + 2) {
   background: var(--bg-hover);
+}
+
+.star {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.star svg {
+  width: 16px;
+  height: 16px;
+}
+
+.star:hover,
+.row:hover .star {
+  opacity: 1;
+}
+
+.star[data-on="true"] {
+  color: var(--star);
+  opacity: 1;
+}
+
+.heatUp,
+.heatDown {
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+}
+
+.heatUp {
+  background: color-mix(in srgb, var(--up) var(--heat), transparent);
+}
+
+.heatDown {
+  background: color-mix(in srgb, var(--down) var(--heat), transparent);
 }
 
 .sortButton {

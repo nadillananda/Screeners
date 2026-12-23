@@ -62,12 +62,16 @@ pub enum Interval {
     M5,
     #[serde(rename = "15m")]
     M15,
+    #[serde(rename = "30m")]
+    M30,
     #[serde(rename = "1h")]
     H1,
     #[serde(rename = "4h")]
     H4,
     #[serde(rename = "1d")]
     D1,
+    #[serde(rename = "1w")]
+    W1,
 }
 
 impl Interval {
@@ -76,9 +80,11 @@ impl Interval {
             Self::M1 => "1m",
             Self::M5 => "5m",
             Self::M15 => "15m",
+            Self::M30 => "30m",
             Self::H1 => "1h",
             Self::H4 => "4h",
             Self::D1 => "1d",
+            Self::W1 => "1w",
         }
     }
 
@@ -88,9 +94,11 @@ impl Interval {
             Self::M1 => MIN,
             Self::M5 => 5 * MIN,
             Self::M15 => 15 * MIN,
+            Self::M30 => 30 * MIN,
             Self::H1 => 60 * MIN,
             Self::H4 => 240 * MIN,
             Self::D1 => 1_440 * MIN,
+            Self::W1 => 10_080 * MIN,
         }
     }
 }
@@ -103,17 +111,21 @@ impl std::str::FromStr for Interval {
             "1m" => Self::M1,
             "5m" => Self::M5,
             "15m" => Self::M15,
+            "30m" => Self::M30,
             "1h" => Self::H1,
             "4h" => Self::H4,
             "1d" => Self::D1,
+            "1w" => Self::W1,
             other => return Err(format!("unknown interval `{other}`")),
         })
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct Candle {
     /// Bar open time, Unix milliseconds.
+    #[ts(type = "number")]
     pub open_time: i64,
     pub open: f64,
     pub high: f64,
@@ -185,7 +197,9 @@ mod tests {
 
     #[test]
     fn interval_round_trips() {
-        for iv in [Interval::M1, Interval::M15, Interval::H4, Interval::D1] {
+        for iv in
+            [Interval::M1, Interval::M15, Interval::M30, Interval::H4, Interval::D1, Interval::W1]
+        {
             assert_eq!(iv.as_str().parse::<Interval>(), Ok(iv));
         }
     }

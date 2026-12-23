@@ -1,0 +1,213 @@
+import { create } from 'zustand'
+import type { Interval } from '../../lib/protocol/Interval'
+import { load, save } from '../../lib/storage'
+import { DRAWING_COLORS, type Drawing, newId, type Tool } from './drawings/model'
+import {
+  cleanParams,
+  defaultParams,
+  type IndicatorInstance,
+  type IndicatorKind,
+  PALETTE,
+  type Params,
+} from './indicators/registry'
+import type { ChartType, ScaleMode } from './types'
+
+const PREFS_KEY = 'screeners.chart.prefs'
+const drawingsKey = (pairId: string) => `screeners.drawings.${pairId}`
+const HISTORY_LIMIT = 100
+
+interface Prefs {
+  interval: Interval
+  chartType: ChartType
+  scaleMode: ScaleMode
+  indicators: IndicatorInstance[]
+  magnet: boolean
+  style: { color: string; width: number }
+}
+
+const DEFAULT_PREFS: Prefs = {
+  interval: '1h',
+  chartType: 'candles',
+  scaleMode: 'normal',
+  indicators: [
+    { id: 'vol', kind: 'volume', params: {}, color: PALETTE[0] as string, visible: true },
+    {
+      id: 'ema20',
+      kind: 'ema',
+      params: { period: 20 },
+      color: PALETTE[0] as string,
+      visible: true,
+    },
+    {
+      id: 'ema50',
+      kind: 'ema',
+      params: { period: 50 },
+      color: PALETTE[1] as string,
+      visible: true,
+    },
+  ],
+  magnet: false,
+  style: { color: DRAWING_COLORS[0] as string, width: 2 },
+}
+
+export interface ChartState extends Prefs {
+  pairId: string | null
+  tool: Tool
+  hidden: boolean
+  locked: boolean
+  drawings: Drawing[]
+  selectedId: string | null
+  past: Drawing[][]
+  future: Drawing[][]
+
+  openPair: (pairId: string) => void
+  setInterval: (interval: Interval) => void
+  setChartType: (type: ChartType) => void
+  setScaleMode: (mode: ScaleMode) => void
+  addIndicator: (kind: IndicatorKind) => void
+  updateIndicator: (
+    id: string,
+    patch: { params?: Params; visible?: boolean; color?: string },
+  ) => void
+  removeIndicator: (id: string) => void
+  setTool: (tool: Tool) => void
+  toggleMagnet: () => void
+  toggleHidden: () => void
+  toggleLocked: () => void
+  setStyle: (style: Partial<Prefs['style']>) => void
+  addDrawing: (d: Drawing) => void
+  updateDrawing: (d: Drawing) => void
+  removeDrawing: (id: string) => void
+  clearDrawings: () => void
+  select: (id: string | null) => void
+  undo: () => void
+  redo: () => void
+}
+
+export const useChartStore = create<ChartState>()((set, get) => {
+  /** Records the current drawings for undo, then applies the change. */
+  const commit = (next: Drawing[], extra: Partial<ChartState> = {}) =>
+    set((s) => ({
+      past: [...s.past, s.drawings].slice(-HISTORY_LIMIT),
+      future: [],
+      drawings: next,
+      ...extra,
+    }))
+
+  return {
+    ...DEFAULT_PREFS,
+    ...load<Partial<Prefs>>(PREFS_KEY, {}),
+    pairId: null,
+    tool: 'cursor',
+    hidden: false,
+    locked: false,
+    drawings: [],
+    selectedId: null,
+    past: [],
+    future: [],
+
+    openPair: (pairId) => {
+      if (get().pairId === pairId) return
+      set({
+        pairId,
+        drawings: load<Drawing[]>(drawingsKey(pairId), []),
+        selectedId: null,
+        past: [],
+        future: [],
+        tool: 'cursor',
+      })
+    },
+    setInterval: (interval) => set({ interval }),
+    setChartType: (chartType) => set({ chartType }),
+    setScaleMode: (scaleMode) => set({ scaleMode }),
+    addIndicator: (kind) =>
+      set((s) => {
+        const used = new Set(s.indicators.map((i) => i.color))
+        const color = PALETTE.find((c) => !used.has(c)) ?? (PALETTE[0] as string)
+        return {
+          indicators: [
+            ...s.indicators,
+            { id: newId(), kind, params: defaultParams(kind), color, visible: true },
+          ],
+        }
+      }),
+    updateIndicator: (id, patch) =>
+      set((s) => ({
+        indicators: s.indicators.map((i) =>
+          i.id === id
+            ? {
+                ...i,
+                ...patch,
+                params: patch.params ? cleanParams(i.kind, patch.params) : i.params,
+              }
+            : i,
+        ),
+      })),
+    removeIndicator: (id) => set((s) => ({ indicators: s.indicators.filter((i) => i.id !== id) })),
+    setTool: (tool) => set({ tool, selectedId: tool === 'cursor' ? get().selectedId : null }),
+    toggleMagnet: () => set((s) => ({ magnet: !s.magnet })),
+    toggleHidden: () => set((s) => ({ hidden: !s.hidden, selectedId: null })),
+    toggleLocked: () => set((s) => ({ locked: !s.locked })),
+    setStyle: (style) => {
+      const s = get()
+      const next = { ...s.style, ...style }
+      set({ style: next })
+      // Restyle the selected drawing too, as one undo step.
+      const sel = s.drawings.find((d) => d.id === s.selectedId)
+      if (sel) {
+        commit(s.drawings.map((d) => (d.id === sel.id ? { ...d, ...style } : d)))
+      }
+    },
+    addDrawing: (d) => commit([...get().drawings, d]),
+    updateDrawing: (d) => commit(get().drawings.map((x) => (x.id === d.id ? d : x))),
+    removeDrawing: (id) =>
+      commit(
+        get().drawings.filter((d) => d.id !== id),
+        { selectedId: null },
+      ),
+    clearDrawings: () => commit([], { selectedId: null }),
+    select: (selectedId) => set({ selectedId }),
+    undo: () =>
+      set((s) => {
+        const prev = s.past[s.past.length - 1]
+        if (!prev) return s
+        return {
+          past: s.past.slice(0, -1),
+          future: [s.drawings, ...s.future],
+          drawings: prev,
+          selectedId: null,
+        }
+      }),
+    redo: () =>
+      set((s) => {
+        const [next, ...rest] = s.future
+        if (!next) return s
+        return { past: [...s.past, s.drawings], future: rest, drawings: next, selectedId: null }
+      }),
+  }
+})
+
+// Persist preferences and per-pair drawings whenever they change.
+useChartStore.subscribe((s, prev) => {
+  if (
+    s.interval !== prev.interval ||
+    s.chartType !== prev.chartType ||
+    s.scaleMode !== prev.scaleMode ||
+    s.indicators !== prev.indicators ||
+    s.magnet !== prev.magnet ||
+    s.style !== prev.style
+  ) {
+    const prefs: Prefs = {
+      interval: s.interval,
+      chartType: s.chartType,
+      scaleMode: s.scaleMode,
+      indicators: s.indicators,
+      magnet: s.magnet,
+      style: s.style,
+    }
+    save(PREFS_KEY, prefs)
+  }
+  if (s.pairId && s.drawings !== prev.drawings && s.pairId === prev.pairId) {
+    save(drawingsKey(s.pairId), s.drawings)
+  }
+})

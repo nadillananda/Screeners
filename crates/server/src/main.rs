@@ -2,6 +2,7 @@
 //! HTTP/WebSocket API in one process.
 
 mod app;
+mod candles;
 mod config;
 mod error;
 mod net;
@@ -13,11 +14,12 @@ use std::net::SocketAddr;
 use anyhow::Context;
 use screeners_engine::{Engine, EngineConfig};
 use screeners_feeds::Feed;
-use screeners_feeds::binance::Binance;
+use screeners_feeds::binance::{Binance, BinanceRest, KlineHub};
 use screeners_store::Store;
 use tokio::sync::mpsc;
 
 use crate::app::AppState;
+use crate::candles::CandleService;
 use crate::config::Config;
 
 /// Room for bursts such as the first ticker array on connect.
@@ -47,15 +49,19 @@ async fn main() -> anyhow::Result<()> {
 
     let (engine, snapshots) = Engine::new(EngineConfig::default());
     let (events_tx, events_rx) = mpsc::channel(EVENT_BUFFER);
+    let mut charts = None;
     if cfg.binance_enabled {
         let feed = Binance::new(cfg.binance.clone()).context("building Binance client")?;
         tokio::spawn(feed.run(events_tx.clone()));
+        let rest =
+            BinanceRest::new(cfg.binance.rest_url.clone()).context("building chart client")?;
+        charts = Some((CandleService::new(rest), KlineHub::spawn(cfg.binance.ws_url.clone())));
     }
     drop(events_tx);
     tokio::spawn(engine.run(events_rx));
 
     let bind = cfg.bind;
-    let router = app::router(AppState::new(cfg, snapshots, store));
+    let router = app::router(AppState::new(cfg, snapshots, store, charts));
     let listener =
         tokio::net::TcpListener::bind(bind).await.with_context(|| format!("binding {bind}"))?;
     tracing::info!(%bind, "listening");

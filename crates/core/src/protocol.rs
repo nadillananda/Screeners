@@ -7,7 +7,9 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::market::{Candle, Interval};
 use crate::screen::{Row, Screen};
+use crate::summary::MarketSummary;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -18,6 +20,13 @@ pub enum ClientMessage {
         screen: Screen,
     },
     Unsubscribe,
+    /// Start (or replace) the live candle feed for the chart the client has
+    /// open. One chart per connection.
+    WatchCandles {
+        pair_id: String,
+        interval: Interval,
+    },
+    UnwatchCandles,
     Ping,
 }
 
@@ -44,6 +53,29 @@ pub enum ServerMessage {
         /// Ids of rows that no longer match.
         removed: Vec<String>,
     },
+    /// Live update for the watched chart. `closed` marks the final update of
+    /// a bar; until then the same bar is sent again as it changes.
+    Candle {
+        pair_id: String,
+        interval: Interval,
+        candle: Candle,
+        closed: bool,
+    },
+    /// The live candle feed had a gap (upstream reconnect). The client
+    /// should reload recent history for the watched chart.
+    ResyncCandles {
+        pair_id: String,
+        interval: Interval,
+    },
+    /// Latest table row for the watched chart's pair, for the chart header.
+    PairRow {
+        row: Row,
+    },
+    /// Market-wide numbers. Sent on connect and when they change, at most
+    /// every couple of seconds.
+    Summary {
+        summary: MarketSummary,
+    },
     Error {
         code: ErrorCode,
         message: String,
@@ -58,6 +90,8 @@ pub enum ErrorCode {
     BadMessage,
     InvalidScreen,
     RateLimited,
+    UnknownPair,
+    Unavailable,
 }
 
 #[cfg(test)]
@@ -71,6 +105,8 @@ mod tests {
             screen: Screen {
                 conditions: vec![],
                 quotes: vec!["USDT".into()],
+                ids: vec![],
+                search: Some("btc".into()),
                 sort: Sort { field: Field::Change24hPct, dir: SortDir::Desc },
                 limit: 50,
             },

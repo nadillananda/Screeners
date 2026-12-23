@@ -6,4 +6,12 @@ export type Screen = { conditions: Array<Condition>,
 /**
  * Quote assets to include, e.g. `["USDT"]`. Empty means all.
  */
-quotes: Array<string>, sort: Sort, limit: number, };
+quotes: Array<string>, 
+/**
+ * Only these row ids, e.g. a watchlist. Empty means no restriction.
+ */
+ids: Array<string>, 
+/**
+ * Case-insensitive text matched against the base and quote asset.
+ */
+search?: string, sort: Sort, limit: number, };

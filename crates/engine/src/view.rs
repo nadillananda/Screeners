@@ -93,13 +93,15 @@ mod tests {
     }
 
     fn snap(seq: u64, rows: Vec<Row>) -> Snapshot {
-        Snapshot { seq, rows, connected: vec![] }
+        Snapshot { seq, rows, ..Snapshot::default() }
     }
 
     fn view() -> ScreenView {
         ScreenView::new(Screen {
             conditions: vec![],
             quotes: vec![],
+            ids: vec![],
+            search: None,
             sort: Sort { field: Field::Change24hPct, dir: SortDir::Desc },
             limit: 2,
         })

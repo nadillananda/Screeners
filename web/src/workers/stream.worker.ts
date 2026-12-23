@@ -1,9 +1,11 @@
 /**
  * Owns the WebSocket so decoding and merging never block the UI thread.
- * Posts the ordered rows to the main thread at most every FLUSH_MS.
+ * Table rows go to the main thread at most every FLUSH_MS; chart candles,
+ * the chart's row and the summary are forwarded as they arrive.
  */
 import { decode, encode } from '@msgpack/msgpack'
 import type { ClientMessage } from '../lib/protocol/ClientMessage'
+import type { Interval } from '../lib/protocol/Interval'
 import type { Screen } from '../lib/protocol/Screen'
 import type { ServerMessage } from '../lib/protocol/ServerMessage'
 import type { FromWorker, ToWorker } from './messages'
@@ -20,7 +22,9 @@ const scope = self as unknown as Worker
 let url: string | null = null
 let socket: WebSocket | null = null
 let screen: Screen | null = null
+let watch: { pairId: string; interval: Interval } | null = null
 let attempt = 0
+let openedBefore = false
 let dirty = false
 const book = new RowBook()
 
@@ -29,7 +33,43 @@ function post(msg: FromWorker): void {
 }
 
 function send(msg: ClientMessage): void {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(encode(msg))
+  if (socket?.readyState === WebSocket.OPEN) socket.send(encode(msg, { ignoreUndefined: true }))
+}
+
+function sendWatch(): void {
+  if (watch) send({ type: 'watch_candles', pair_id: watch.pairId, interval: watch.interval })
+}
+
+function handle(msg: ServerMessage): void {
+  switch (msg.type) {
+    case 'snapshot':
+    case 'delta':
+      if (book.apply(msg)) dirty = true
+      break
+    case 'error':
+      post({ kind: 'error', message: msg.message })
+      break
+    case 'summary':
+      post({ kind: 'summary', summary: msg.summary })
+      break
+    case 'pair_row':
+      post({ kind: 'pairRow', row: msg.row })
+      break
+    case 'candle':
+      post({
+        kind: 'candle',
+        pairId: msg.pair_id,
+        interval: msg.interval,
+        candle: msg.candle,
+        closed: msg.closed,
+      })
+      break
+    case 'resync_candles':
+      post({ kind: 'resync', pairId: msg.pair_id, interval: msg.interval })
+      break
+    case 'pong':
+      break
+  }
 }
 
 function connect(): void {
@@ -43,13 +83,15 @@ function connect(): void {
     attempt = 0
     post({ kind: 'status', status: 'live' })
     if (screen) send({ type: 'subscribe', screen })
+    sendWatch()
+    // Candles may have been missed while we were away.
+    if (openedBefore && watch) post({ kind: 'resync', ...watch })
+    openedBefore = true
   }
 
   ws.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
     if (typeof event.data === 'string') return
-    const msg = decode(new Uint8Array(event.data)) as ServerMessage
-    if (msg.type === 'error') post({ kind: 'error', message: msg.message })
-    else if (book.apply(msg)) dirty = true
+    handle(decode(new Uint8Array(event.data)) as ServerMessage)
   }
 
   ws.onclose = () => {
@@ -77,6 +119,14 @@ scope.addEventListener('message', (event: MessageEvent<ToWorker>) => {
       book.clear()
       dirty = true
       send({ type: 'subscribe', screen })
+      break
+    case 'watchCandles':
+      watch = { pairId: msg.pairId, interval: msg.interval }
+      sendWatch()
+      break
+    case 'unwatchCandles':
+      watch = null
+      send({ type: 'unwatch_candles' })
       break
   }
 })

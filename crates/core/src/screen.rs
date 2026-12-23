@@ -1,6 +1,7 @@
 //! Screens: a set of conditions, a sort and a row limit, applied to rows.
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -11,6 +12,9 @@ use crate::market::Exchange;
 pub const MAX_CONDITIONS: usize = 20;
 pub const MAX_LIMIT: u16 = 500;
 pub const MAX_QUOTES: usize = 10;
+pub const MAX_IDS: usize = 300;
+pub const MAX_ID_LEN: usize = 64;
+pub const MAX_SEARCH_LEN: usize = 24;
 
 /// One line in the screener table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -138,6 +142,13 @@ pub struct Screen {
     /// Quote assets to include, e.g. `["USDT"]`. Empty means all.
     #[serde(default)]
     pub quotes: Vec<String>,
+    /// Only these row ids, e.g. a watchlist. Empty means no restriction.
+    #[serde(default)]
+    pub ids: Vec<String>,
+    /// Case-insensitive text matched against the base and quote asset.
+    #[serde(default)]
+    #[ts(optional)]
+    pub search: Option<String>,
     pub sort: Sort,
     pub limit: u16,
 }
@@ -152,6 +163,10 @@ pub enum ScreenError {
     BadLimit,
     #[error("condition {0} has a value that is not a finite number or an empty range")]
     BadValue(usize),
+    #[error("a screen can list at most {MAX_IDS} ids of up to {MAX_ID_LEN} characters")]
+    TooManyIds,
+    #[error("search text can be at most {MAX_SEARCH_LEN} characters")]
+    SearchTooLong,
 }
 
 impl Screen {
@@ -168,12 +183,31 @@ impl Screen {
         if let Some(i) = self.conditions.iter().position(|c| !c.rule.is_finite()) {
             return Err(ScreenError::BadValue(i));
         }
+        if self.ids.len() > MAX_IDS || self.ids.iter().any(|id| id.len() > MAX_ID_LEN) {
+            return Err(ScreenError::TooManyIds);
+        }
+        if self.search.as_ref().is_some_and(|s| s.chars().count() > MAX_SEARCH_LEN) {
+            return Err(ScreenError::SearchTooLong);
+        }
         Ok(())
     }
 
     pub fn matches(&self, row: &Row) -> bool {
-        (self.quotes.is_empty() || self.quotes.iter().any(|q| q == &row.quote))
-            && self.conditions.iter().all(|c| c.matches(row))
+        self.matcher().matches(row)
+    }
+
+    /// Prepares lookups once so filtering many rows stays cheap.
+    fn matcher(&self) -> Matcher<'_> {
+        Matcher {
+            screen: self,
+            ids: self.ids.iter().map(String::as_str).collect(),
+            search: self
+                .search
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_ascii_lowercase),
+        }
     }
 
     /// Filter, sort and limit `rows`. Returns the number of matches before
@@ -182,7 +216,8 @@ impl Screen {
     /// Uses a partial selection first so the cost of sorting stays
     /// proportional to `limit`, not to the number of matches.
     pub fn apply<'a>(&self, rows: &'a [Row]) -> (usize, Vec<&'a Row>) {
-        let mut hits: Vec<&Row> = rows.iter().filter(|r| self.matches(r)).collect();
+        let matcher = self.matcher();
+        let mut hits: Vec<&Row> = rows.iter().filter(|r| matcher.matches(r)).collect();
         let total = hits.len();
         let limit = usize::from(self.limit);
         let cmp = |a: &&Row, b: &&Row| self.compare(a, b);
@@ -210,6 +245,29 @@ impl Screen {
     }
 }
 
+struct Matcher<'a> {
+    screen: &'a Screen,
+    ids: HashSet<&'a str>,
+    search: Option<String>,
+}
+
+impl Matcher<'_> {
+    fn matches(&self, row: &Row) -> bool {
+        let s = self.screen;
+        (s.quotes.is_empty() || s.quotes.iter().any(|q| q == &row.quote))
+            && (self.ids.is_empty() || self.ids.contains(row.id.as_str()))
+            && self.search.as_deref().is_none_or(|q| {
+                contains_ignore_case(&row.base, q) || contains_ignore_case(&row.quote, q)
+            })
+            && s.conditions.iter().all(|c| c.matches(row))
+    }
+}
+
+/// `needle` must already be lowercase ASCII.
+fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
+    haystack.as_bytes().windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
 /// Built-in screens shown to first-time users.
 pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
     let usd = || vec!["USDT".to_string(), "USDC".to_string()];
@@ -223,6 +281,8 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
             Screen {
                 conditions: vec![liquid],
                 quotes: usd(),
+                ids: vec![],
+                search: None,
                 sort: desc(Field::Change24hPct),
                 limit: 100,
             },
@@ -233,6 +293,8 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
             Screen {
                 conditions: vec![liquid],
                 quotes: usd(),
+                ids: vec![],
+                search: None,
                 sort: asc(Field::Change24hPct),
                 limit: 100,
             },
@@ -246,6 +308,8 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
                     Condition { field: Field::RelVolume, rule: Rule::Gt { value: 3.0 } },
                 ],
                 quotes: usd(),
+                ids: vec![],
+                search: None,
                 sort: desc(Field::RelVolume),
                 limit: 100,
             },
@@ -259,6 +323,8 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
                     Condition { field: Field::Rsi14, rule: Rule::Lt { value: 30.0 } },
                 ],
                 quotes: usd(),
+                ids: vec![],
+                search: None,
                 sort: asc(Field::Rsi14),
                 limit: 100,
             },
@@ -272,6 +338,8 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
                     Condition { field: Field::Rsi14, rule: Rule::Gt { value: 70.0 } },
                 ],
                 quotes: usd(),
+                ids: vec![],
+                search: None,
                 sort: desc(Field::Rsi14),
                 limit: 100,
             },
@@ -303,7 +371,14 @@ mod tests {
     }
 
     fn screen(conditions: Vec<Condition>, field: Field, dir: SortDir, limit: u16) -> Screen {
-        Screen { conditions, quotes: vec![], sort: Sort { field, dir }, limit }
+        Screen {
+            conditions,
+            quotes: vec![],
+            ids: vec![],
+            search: None,
+            sort: Sort { field, dir },
+            limit,
+        }
     }
 
     #[test]
@@ -360,6 +435,25 @@ mod tests {
             screen(nan, Field::Price, SortDir::Asc, 10).validate(),
             Err(ScreenError::BadValue(0))
         );
+    }
+
+    #[test]
+    fn ids_and_search_narrow_the_result() {
+        let rows = vec![row("BTC", 1.0, None), row("ETH", 2.0, None), row("ETHFI", 3.0, None)];
+        let mut s = screen(vec![], Field::Change24hPct, SortDir::Desc, 10);
+        s.search = Some(" eth ".into());
+        let ids: Vec<_> = s.apply(&rows).1.iter().map(|r| r.id.clone()).collect();
+        assert_eq!(ids, ["ETHFI", "ETH"]);
+
+        s.search = None;
+        s.ids = vec!["BTC".into()];
+        assert_eq!(s.apply(&rows).0, 1);
+
+        s.ids = vec!["x".repeat(MAX_ID_LEN + 1)];
+        assert_eq!(s.validate(), Err(ScreenError::TooManyIds));
+        s.ids.clear();
+        s.search = Some("y".repeat(MAX_SEARCH_LEN + 1));
+        assert_eq!(s.validate(), Err(ScreenError::SearchTooLong));
     }
 
     #[test]

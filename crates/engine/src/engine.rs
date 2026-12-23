@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use screeners_core::{Exchange, MarketEvent, Row};
+use screeners_core::{Exchange, MarketEvent, MarketSummary, Pair, Row, summarize};
 use tokio::sync::{mpsc, watch};
 use tokio::time::MissedTickBehavior;
 
@@ -28,11 +28,16 @@ pub struct Snapshot {
     pub rows: Vec<Row>,
     /// Exchanges whose feed is currently connected.
     pub connected: Vec<Exchange>,
+    /// Every listed pair by id, including ones without a ticker yet. Shared
+    /// between snapshots and only rebuilt when a listing arrives.
+    pub pairs: Arc<HashMap<String, Pair>>,
+    pub summary: MarketSummary,
 }
 
 pub struct Engine {
     cfg: EngineConfig,
     pairs: HashMap<String, PairState>,
+    directory: Arc<HashMap<String, Pair>>,
     connected: Vec<Exchange>,
     seq: u64,
     dirty: bool,
@@ -42,8 +47,15 @@ pub struct Engine {
 impl Engine {
     pub fn new(cfg: EngineConfig) -> (Self, watch::Receiver<Arc<Snapshot>>) {
         let (tx, rx) = watch::channel(Arc::new(Snapshot::default()));
-        let engine =
-            Self { cfg, pairs: HashMap::new(), connected: Vec::new(), seq: 0, dirty: false, tx };
+        let engine = Self {
+            cfg,
+            pairs: HashMap::new(),
+            directory: Arc::default(),
+            connected: Vec::new(),
+            seq: 0,
+            dirty: false,
+            tx,
+        };
         (engine, rx)
     }
 
@@ -69,9 +81,12 @@ impl Engine {
     pub fn apply(&mut self, event: MarketEvent) {
         match event {
             MarketEvent::Listing(pairs) => {
+                let mut directory = (*self.directory).clone();
                 for pair in pairs {
+                    directory.insert(pair.id(), pair.clone());
                     self.pairs.entry(pair.id()).or_insert_with(|| PairState::new(pair));
                 }
+                self.directory = Arc::new(directory);
             }
             MarketEvent::Ticker { pair_id, ticker } => {
                 if let Some(state) = self.pairs.get_mut(&pair_id) {
@@ -105,10 +120,13 @@ impl Engine {
         }
         self.dirty = false;
         self.seq += 1;
+        let rows: Vec<Row> = self.pairs.values().filter_map(|p| p.row(&self.connected)).collect();
         let snapshot = Snapshot {
             seq: self.seq,
-            rows: self.pairs.values().filter_map(|p| p.row(&self.connected)).collect(),
+            summary: summarize(&rows),
+            rows,
             connected: self.connected.clone(),
+            pairs: Arc::clone(&self.directory),
         };
         // `send_replace` never fails, even with no receivers.
         self.tx.send_replace(Arc::new(snapshot));
@@ -141,6 +159,7 @@ mod tests {
         };
         let pair_id = pair.id();
         tx.send(MarketEvent::Listing(vec![pair])).await.ok();
+        tx.send(MarketEvent::Status { exchange: Exchange::Binance, connected: true }).await.ok();
         tx.send(MarketEvent::Ticker {
             pair_id,
             ticker: Ticker {
@@ -160,6 +179,8 @@ mod tests {
         let snap = rx.borrow_and_update().clone();
         assert_eq!(snap.seq, 1);
         assert_eq!(snap.rows.len(), 1);
+        assert!(snap.pairs.contains_key("binance:ETH-USDT"));
+        assert_eq!(snap.summary.gainers, 1);
 
         tokio::time::advance(Duration::from_secs(2)).await;
         assert!(!rx.has_changed().unwrap_or(true), "no events, no new snapshot");

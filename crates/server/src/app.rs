@@ -5,6 +5,7 @@ use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::routing::{get, post};
 use axum::{Router, middleware};
 use screeners_engine::Snapshot;
+use screeners_feeds::binance::KlineHub;
 use screeners_store::Store;
 use tokio::sync::watch;
 use tower::ServiceBuilder;
@@ -15,9 +16,10 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
+use crate::candles::CandleService;
 use crate::config::Config;
 use crate::net::{self, ConnLimiter, RateLimiter};
-use crate::routes::{health, market, screens, stream};
+use crate::routes::{candles, health, market, screens, stream};
 
 const MAX_BODY_BYTES: usize = 32 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -27,6 +29,9 @@ pub struct AppState {
     pub cfg: Arc<Config>,
     pub snapshots: watch::Receiver<Arc<Snapshot>>,
     pub store: Option<Store>,
+    /// Chart history and live candles. `None` when no feed is enabled.
+    pub candles: Option<Arc<CandleService>>,
+    pub hub: Option<KlineHub>,
     pub api_limiter: Arc<RateLimiter>,
     pub ws_limiter: Arc<ConnLimiter>,
 }
@@ -36,8 +41,15 @@ impl AppState {
         cfg: Config,
         snapshots: watch::Receiver<Arc<Snapshot>>,
         store: Option<Store>,
+        charts: Option<(CandleService, KlineHub)>,
     ) -> Self {
+        let (candles, hub) = match charts {
+            Some((service, hub)) => (Some(Arc::new(service)), Some(hub)),
+            None => (None, None),
+        };
         Self {
+            candles,
+            hub,
             api_limiter: Arc::new(RateLimiter::new(
                 cfg.api_requests_per_minute,
                 Duration::from_secs(60),
@@ -54,6 +66,7 @@ pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/symbols", get(market::symbols))
         .route("/presets", get(market::presets))
+        .route("/candles", get(candles::list))
         .route("/screens", post(screens::create))
         .route("/screens/{slug}", get(screens::get))
         .layer(middleware::from_fn_with_state(state.clone(), net::rate_limit))

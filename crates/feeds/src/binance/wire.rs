@@ -121,6 +121,8 @@ pub(super) struct StreamKline {
     pub l: String,
     pub c: String,
     pub v: String,
+    /// Interval, e.g. `1h`. Part of the stream name.
+    pub i: String,
     /// True when this is the final update for the bar.
     pub x: bool,
 }

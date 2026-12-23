@@ -1,24 +1,40 @@
 import { useTable } from '@tanstack/react-table'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useRef } from 'react'
+import { type CSSProperties, type KeyboardEvent, useMemo, useRef } from 'react'
 import type { Row } from '../../lib/protocol/Row'
-import { columns, features } from './columns'
+import { navigate } from '../../lib/router'
+import { COLUMN_HELP, COLUMN_WIDTH, columns, DEFAULT_WIDTH, features } from './columns'
 import { isField } from './fields'
 import styles from './ScreenerTable.module.css'
 import { useScreenerStore } from './store'
 
-const ROW_HEIGHT = 32
+const ROW_HEIGHT = 34
 const getRowId = (row: Row) => row.id
 
 export function ScreenerTable() {
   const rows = useScreenerStore((s) => s.rows)
   const sort = useScreenerStore((s) => s.screen.sort)
   const status = useScreenerStore((s) => s.status)
+  const view = useScreenerStore((s) => s.view)
+  const watchCount = useScreenerStore((s) => s.watchlist.length)
+  const search = useScreenerStore((s) => s.search)
+  const hidden = useScreenerStore((s) => s.hiddenColumns)
   const toggleSort = useScreenerStore((s) => s.toggleSort)
   const scrollRef = useRef<HTMLDivElement>(null)
 
-  const table = useTable({ features, columns, data: rows, getRowId })
+  const visibleColumns = useMemo(
+    () => columns.filter((c) => !hidden.includes(String(c.id ?? ''))),
+    [hidden],
+  )
+  const table = useTable({ features, columns: visibleColumns, data: rows, getRowId })
   const modelRows = table.getRowModel().rows
+  const gridStyle = useMemo(
+    () =>
+      ({
+        '--cols': visibleColumns.map((c) => COLUMN_WIDTH[String(c.id)] ?? DEFAULT_WIDTH).join(' '),
+      }) as CSSProperties,
+    [visibleColumns],
+  )
 
   const virtualizer = useVirtualizer({
     count: modelRows.length,
@@ -30,12 +46,41 @@ export function ScreenerTable() {
     scrollMargin: ROW_HEIGHT,
   })
 
+  const focusRow = (index: number) => {
+    const clamped = Math.max(0, Math.min(modelRows.length - 1, index))
+    virtualizer.scrollToIndex(clamped)
+    requestAnimationFrame(() => {
+      scrollRef.current?.querySelector<HTMLElement>(`[data-index="${clamped}"]`)?.focus()
+    })
+  }
+
+  const onRowKey = (e: KeyboardEvent<HTMLTableRowElement>, index: number, id: string) => {
+    if (e.key === 'Enter') navigate({ chart: id })
+    else if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      focusRow(index + 1)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      focusRow(index - 1)
+    }
+  }
+
+  const empty =
+    status !== 'live'
+      ? 'Connecting to market data…'
+      : view === 'watchlist' && watchCount === 0
+        ? 'Your watchlist is empty. Tap the star next to any coin to add it.'
+        : search.trim()
+          ? `No coins match “${search.trim()}” with the current filters.`
+          : 'No coins match this screen right now. Try removing a filter.'
+
   return (
     <div ref={scrollRef} className={styles.scroller}>
       <table
-        aria-label="Screener results"
+        aria-label="Screener results. Press Enter on a row to open its chart."
         aria-rowcount={modelRows.length + 1}
         className={styles.table}
+        style={gridStyle}
       >
         <thead className={styles.head}>
           {table.getHeaderGroups().map((group) => (
@@ -44,6 +89,7 @@ export function ScreenerTable() {
                 const id = header.column.id
                 const sortable = isField(id)
                 const active = sortable && sort.field === id
+                const help = COLUMN_HELP[id]?.help
                 return (
                   <th
                     key={header.id}
@@ -53,10 +99,13 @@ export function ScreenerTable() {
                       active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined
                     }
                   >
-                    {sortable ? (
+                    {id === 'watch' ? (
+                      <span className="visually-hidden">Watchlist</span>
+                    ) : sortable ? (
                       <button
                         type="button"
                         className={styles.sortButton}
+                        title={help ? `${help}. Click to sort.` : 'Click to sort'}
                         onClick={() => toggleSort(id)}
                       >
                         <table.FlexRender header={header} />
@@ -65,7 +114,9 @@ export function ScreenerTable() {
                         </span>
                       </button>
                     ) : (
-                      <table.FlexRender header={header} />
+                      <span title={help}>
+                        <table.FlexRender header={header} />
+                      </span>
                     )}
                   </th>
                 )
@@ -78,15 +129,19 @@ export function ScreenerTable() {
           {virtualizer.getVirtualItems().map((item) => {
             const row = modelRows[item.index]
             if (!row) return null
-            const { stale } = row.original
+            const { stale, id } = row.original
             return (
               <tr
                 key={row.id}
+                data-index={item.index}
                 aria-rowindex={item.index + 2}
+                tabIndex={0}
                 className={stale ? `${styles.row} ${styles.stale}` : styles.row}
                 style={{
                   transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
                 }}
+                onClick={() => navigate({ chart: id })}
+                onKeyDown={(e) => onRowKey(e, item.index, id)}
               >
                 {row.getAllCells().map((cell) => (
                   <td key={cell.id} className={styles.cell}>
@@ -99,11 +154,7 @@ export function ScreenerTable() {
         </tbody>
       </table>
 
-      {modelRows.length === 0 && (
-        <p className={styles.empty}>
-          {status === 'live' ? 'No coins match this screen right now.' : 'Waiting for market data…'}
-        </p>
-      )}
+      {modelRows.length === 0 && <p className={styles.empty}>{empty}</p>}
     </div>
   )
 }

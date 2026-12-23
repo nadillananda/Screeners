@@ -1,6 +1,6 @@
 .shell {
-  display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  display: flex;
+  flex-direction: column;
   height: 100%;
 }
 
@@ -9,31 +9,33 @@
   gap: var(--space-4);
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-2) var(--space-4);
+  height: 52px;
+  padding: 0 var(--space-4);
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .brand {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text);
+  text-decoration: none;
 }
 
 .topRight {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
+  gap: var(--space-2);
   align-items: center;
-  justify-content: flex-end;
 }
 
 .status {
   display: inline-flex;
   gap: var(--space-2);
   align-items: center;
+  margin-right: var(--space-2);
   color: var(--text-muted);
   font-size: var(--text-xs);
+  white-space: nowrap;
 }
 
 .dot {
@@ -45,27 +47,22 @@
 
 .status[data-status="live"] .dot {
   background: var(--up);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--up) 25%, transparent);
 }
 
 .status[data-status="offline"] .dot {
   background: var(--down);
 }
 
-.error {
-  color: var(--down);
-}
-
-.toggle {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  cursor: pointer;
-}
-
 .main {
+  flex: 1;
   min-height: 0;
+}
+
+.loading {
+  padding: var(--space-6);
+  color: var(--text-muted);
+  text-align: center;
 }
 
 .foot {
@@ -81,4 +78,38 @@
 
 .foot a {
   color: var(--accent);
+}
+
+.toast {
+  position: fixed;
+  z-index: 60;
+  bottom: 20px;
+  left: 50%;
+  max-width: calc(100% - 32px);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 8px);
+  transition:
+    opacity 160ms,
+    transform 160ms;
+}
+
+.toast[data-open="true"] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (max-width: 760px) {
+  .top {
+    padding: 0 var(--space-3);
+  }
+
+  .hideSmall {
+    display: none;
+  }
 }

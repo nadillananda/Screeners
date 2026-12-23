@@ -1,9 +1,13 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
+import { icons } from '../../components/icons'
 import { direction, formatPct } from '../../lib/format'
 import type { Row } from '../../lib/protocol/Row'
 import styles from './ScreenerTable.module.css'
+import { useScreenerStore } from './store'
 
 const FLASH_MS = 600
+/** A move this big (in percent) gets the strongest tint. */
+const HEAT_FULL_AT = 12
 
 /** Briefly tints its content when `value` goes up or down. */
 export function Flash({ value, children }: { value: number; children: ReactNode }) {
@@ -23,11 +27,18 @@ export function Flash({ value, children }: { value: number; children: ReactNode 
   return <span className={className}>{children}</span>
 }
 
-/** Percentage colored by sign. The sign character carries the meaning too. */
-export function Pct({ value }: { value: number | null }) {
+/** Percentage colored by sign, with a background tint that grows with size. */
+export function Pct({ value, heat = false }: { value: number | null; heat?: boolean }) {
   const d = direction(value)
-  const className = d > 0 ? styles.up : d < 0 ? styles.down : undefined
-  return <span className={className}>{formatPct(value)}</span>
+  const tone = d > 0 ? styles.up : d < 0 ? styles.down : ''
+  if (!heat || value == null || d === 0) return <span className={tone}>{formatPct(value)}</span>
+  const strength = Math.min(Math.abs(value) / HEAT_FULL_AT, 1)
+  const style = { '--heat': `${Math.round(6 + strength * 30)}%` } as CSSProperties
+  return (
+    <span className={`${tone} ${d > 0 ? styles.heatUp : styles.heatDown}`} style={style}>
+      {formatPct(value)}
+    </span>
+  )
 }
 
 export function PairName({ row }: { row: Row }) {
@@ -36,5 +47,26 @@ export function PairName({ row }: { row: Row }) {
       <span className={styles.base}>{row.base}</span>
       <span className={styles.quote}>/{row.quote}</span>
     </span>
+  )
+}
+
+export function WatchStar({ id, base }: { id: string; base: string }) {
+  const watched = useScreenerStore((s) => s.watchlist.includes(id))
+  const toggle = useScreenerStore((s) => s.toggleWatch)
+  return (
+    <button
+      type="button"
+      className={styles.star}
+      data-on={watched}
+      aria-label={watched ? `Remove ${base} from watchlist` : `Add ${base} to watchlist`}
+      aria-pressed={watched}
+      onClick={(e) => {
+        e.stopPropagation()
+        toggle(id)
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {watched ? icons.starFilled : icons.star}
+    </button>
   )
 }

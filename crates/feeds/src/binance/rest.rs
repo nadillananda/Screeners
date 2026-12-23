@@ -57,6 +57,54 @@ pub(super) async fn mini_tickers(
         .collect())
 }
 
+/// Raw kline rows, oldest first, ending at `end_ms` (inclusive) or now.
+async fn fetch_klines(
+    http: &reqwest::Client,
+    base: &str,
+    symbol: &str,
+    interval: Interval,
+    limit: u16,
+    end_ms: Option<i64>,
+) -> Result<Vec<RestKline>, FeedError> {
+    let mut req = http
+        .get(format!("{base}/api/v3/klines"))
+        .query(&[("symbol", symbol), ("interval", interval.as_str())])
+        .query(&[("limit", limit)]);
+    if let Some(end) = end_ms {
+        req = req.query(&[("endTime", end)]);
+    }
+    Ok(req.send().await?.error_for_status()?.json().await?)
+}
+
+/// Read-only REST client for chart history. Cheap to clone.
+#[derive(Clone)]
+pub struct BinanceRest {
+    http: reqwest::Client,
+    base: String,
+}
+
+impl BinanceRest {
+    pub fn new(base: impl Into<String>) -> Result<Self, FeedError> {
+        Ok(Self { http: super::http_client()?, base: base.into() })
+    }
+
+    /// Up to `limit` candles, oldest first, ending at `end_ms` (inclusive)
+    /// or now. When no end is given, the last candle is usually still open.
+    pub async fn candles(
+        &self,
+        native: &str,
+        interval: Interval,
+        limit: u16,
+        end_ms: Option<i64>,
+    ) -> Result<Vec<Candle>, FeedError> {
+        fetch_klines(&self.http, &self.base, native, interval, limit, end_ms)
+            .await?
+            .iter()
+            .map(rest_kline_to_candle)
+            .collect()
+    }
+}
+
 /// Closed candles, oldest first, plus the bar still in progress if there is one.
 async fn recent_klines(
     http: &reqwest::Client,
@@ -66,15 +114,7 @@ async fn recent_klines(
     limit: u16,
     now_ms: i64,
 ) -> Result<(Vec<Candle>, Option<Candle>), FeedError> {
-    let rows: Vec<RestKline> = http
-        .get(format!("{base}/api/v3/klines"))
-        .query(&[("symbol", symbol), ("interval", interval.as_str())])
-        .query(&[("limit", limit)])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let rows = fetch_klines(http, base, symbol, interval, limit, None).await?;
     // The last row is usually the bar still in progress (close time ahead of now).
     let mut closed = Vec::with_capacity(rows.len());
     let mut open = None;

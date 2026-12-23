@@ -14,9 +14,13 @@
 //! run once at startup. Klines cost 2 each, so with the default top 200 every
 //! kline reconnect spends about 400, well under the published 6,000 per minute.
 
+mod hub;
 mod rest;
 mod stream;
 mod wire;
+
+pub use hub::{HubEvent, KlineHub, KlineWatch};
+pub use rest::BinanceRest;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -64,11 +68,7 @@ pub struct Binance {
 
 impl Binance {
     pub fn new(cfg: BinanceConfig) -> Result<Self, FeedError> {
-        let http = reqwest::Client::builder()
-            .user_agent(concat!("screeners/", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_secs(15))
-            .build()?;
-        Ok(Self { cfg, http })
+        Ok(Self { cfg, http: http_client()? })
     }
 
     /// Steps 1 and 2 from the module docs. Returns the native symbol -> pair
@@ -122,6 +122,13 @@ impl Feed for Binance {
             stream::klines(this, ids, top, events),
         );
     }
+}
+
+fn http_client() -> Result<reqwest::Client, FeedError> {
+    Ok(reqwest::Client::builder()
+        .user_agent(concat!("screeners/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(15))
+        .build()?)
 }
 
 pub(crate) fn pair_from_info(native: &str, base: &str, quote: &str) -> Pair {
