@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- build ----
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /web
 RUN npm install --global pnpm@11.20.0
 COPY web/package.json web/pnpm-lock.yaml ./
