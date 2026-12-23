@@ -28,6 +28,21 @@ impl Exchange {
     }
 }
 
+impl std::str::FromStr for Exchange {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s.trim().to_ascii_lowercase().as_str() {
+            "binance" => Self::Binance,
+            "coinbase" => Self::Coinbase,
+            "kraken" => Self::Kraken,
+            "okx" => Self::Okx,
+            "bybit" => Self::Bybit,
+            other => return Err(format!("unknown exchange `{other}`")),
+        })
+    }
+}
+
 impl fmt::Display for Exchange {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
@@ -166,12 +181,14 @@ pub enum MarketEvent {
     /// A live candle update. `closed` is true for the final update of a bar.
     Candle {
         pair_id: String,
+        interval: Interval,
         candle: Candle,
         closed: bool,
     },
     /// Closed historical candles, oldest first.
     Backfill {
         pair_id: String,
+        interval: Interval,
         candles: Vec<Candle>,
     },
     Status {

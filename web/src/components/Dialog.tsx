@@ -15,7 +15,12 @@ export function Dialog({ title, onClose, children }: DialogProps) {
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
-    ref.current?.querySelector<HTMLElement>('input, button, select')?.focus()
+    // An element marked `data-autofocus` wins over the first control.
+    const box = ref.current
+    const first =
+      box?.querySelector<HTMLElement>('[data-autofocus]') ??
+      box?.querySelector<HTMLElement>('input, button, select')
+    first?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()

@@ -1,3 +1,4 @@
+import type { AlertEvent } from '../lib/protocol/AlertEvent'
 import type { Candle } from '../lib/protocol/Candle'
 import type { Interval } from '../lib/protocol/Interval'
 import type { MarketSummary } from '../lib/protocol/MarketSummary'
@@ -12,6 +13,8 @@ export type ToWorker =
   | { kind: 'subscribe'; screen: Screen }
   | { kind: 'watchCandles'; pairId: string; interval: Interval }
   | { kind: 'unwatchCandles' }
+  /** Open a fresh socket, e.g. after signing in so alerts reach this tab. */
+  | { kind: 'reconnect' }
 
 /** Worker to main thread. */
 export type FromWorker =
@@ -23,3 +26,5 @@ export type FromWorker =
   | { kind: 'candle'; pairId: string; interval: Interval; candle: Candle; closed: boolean }
   /** History may have a gap (reconnect); the chart should reload it. */
   | { kind: 'resync'; pairId: string; interval: Interval }
+  /** A coin entered or left one of the signed-in user's alert screens. */
+  | { kind: 'alert'; alert: AlertEvent }

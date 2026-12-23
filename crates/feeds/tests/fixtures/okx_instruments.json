@@ -1,0 +1,5 @@
+{"code":"0","msg":"","data":[
+  {"instType":"SPOT","instId":"BTC-USDT","baseCcy":"BTC","quoteCcy":"USDT","state":"live","tickSz":"0.1","lotSz":"0.00000001"},
+  {"instType":"SPOT","instId":"ETH-USDC","baseCcy":"ETH","quoteCcy":"USDC","state":"live","tickSz":"0.01","lotSz":"0.000001"},
+  {"instType":"SPOT","instId":"OLD-USDT","baseCcy":"OLD","quoteCcy":"USDT","state":"suspend","tickSz":"0.1","lotSz":"1"}
+]}

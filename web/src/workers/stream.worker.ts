@@ -67,6 +67,9 @@ function handle(msg: ServerMessage): void {
     case 'resync_candles':
       post({ kind: 'resync', pairId: msg.pair_id, interval: msg.interval })
       break
+    case 'alert':
+      post({ kind: 'alert', alert: msg.alert })
+      break
     case 'pong':
       break
   }
@@ -128,6 +131,15 @@ scope.addEventListener('message', (event: MessageEvent<ToWorker>) => {
       watch = null
       send({ type: 'unwatch_candles' })
       break
+    case 'reconnect': {
+      // Detach first so the old socket's close does not schedule a retry.
+      const old = socket
+      socket = null
+      old?.close()
+      attempt = 0
+      connect()
+      break
+    }
   }
 })
 

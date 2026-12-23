@@ -145,6 +145,9 @@ pub struct Screen {
     /// Only these row ids, e.g. a watchlist. Empty means no restriction.
     #[serde(default)]
     pub ids: Vec<String>,
+    /// Only these exchanges. Empty means all.
+    #[serde(default)]
+    pub exchanges: Vec<Exchange>,
     /// Case-insensitive text matched against the base and quote asset.
     #[serde(default)]
     #[ts(optional)]
@@ -210,6 +213,14 @@ impl Screen {
         }
     }
 
+    /// Every row that passes the filters, in input order, ignoring sort and
+    /// limit. Alerts use this so a coin counts as "in" the screen whether or
+    /// not it would make the visible top N.
+    pub fn filter<'a>(&'a self, rows: &'a [Row]) -> impl Iterator<Item = &'a Row> + 'a {
+        let matcher = self.matcher();
+        rows.iter().filter(move |r| matcher.matches(r))
+    }
+
     /// Filter, sort and limit `rows`. Returns the number of matches before
     /// the limit and the rows to show, in order.
     ///
@@ -255,6 +266,7 @@ impl Matcher<'_> {
     fn matches(&self, row: &Row) -> bool {
         let s = self.screen;
         (s.quotes.is_empty() || s.quotes.iter().any(|q| q == &row.quote))
+            && (s.exchanges.is_empty() || s.exchanges.contains(&row.exchange))
             && (self.ids.is_empty() || self.ids.contains(row.id.as_str()))
             && self.search.as_deref().is_none_or(|q| {
                 contains_ignore_case(&row.base, q) || contains_ignore_case(&row.quote, q)
@@ -270,7 +282,7 @@ fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
 
 /// Built-in screens shown to first-time users.
 pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
-    let usd = || vec!["USDT".to_string(), "USDC".to_string()];
+    let usd = || vec!["USDT".to_string(), "USDC".to_string(), "USD".to_string()];
     let liquid = Condition { field: Field::QuoteVolume24h, rule: Rule::Gt { value: 1_000_000.0 } };
     let desc = |field| Sort { field, dir: SortDir::Desc };
     let asc = |field| Sort { field, dir: SortDir::Asc };
@@ -282,6 +294,7 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
                 conditions: vec![liquid],
                 quotes: usd(),
                 ids: vec![],
+                exchanges: vec![],
                 search: None,
                 sort: desc(Field::Change24hPct),
                 limit: 100,
@@ -294,6 +307,7 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
                 conditions: vec![liquid],
                 quotes: usd(),
                 ids: vec![],
+                exchanges: vec![],
                 search: None,
                 sort: asc(Field::Change24hPct),
                 limit: 100,
@@ -309,6 +323,7 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
                 ],
                 quotes: usd(),
                 ids: vec![],
+                exchanges: vec![],
                 search: None,
                 sort: desc(Field::RelVolume),
                 limit: 100,
@@ -324,6 +339,7 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
                 ],
                 quotes: usd(),
                 ids: vec![],
+                exchanges: vec![],
                 search: None,
                 sort: asc(Field::Rsi14),
                 limit: 100,
@@ -339,6 +355,7 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
                 ],
                 quotes: usd(),
                 ids: vec![],
+                exchanges: vec![],
                 search: None,
                 sort: desc(Field::Rsi14),
                 limit: 100,
@@ -375,6 +392,7 @@ mod tests {
             conditions,
             quotes: vec![],
             ids: vec![],
+            exchanges: vec![],
             search: None,
             sort: Sort { field, dir },
             limit,
@@ -449,6 +467,10 @@ mod tests {
         s.ids = vec!["BTC".into()];
         assert_eq!(s.apply(&rows).0, 1);
 
+        s.ids.clear();
+        s.exchanges = vec![Exchange::Kraken];
+        assert_eq!(s.apply(&rows).0, 0, "every test row is on Binance");
+        s.exchanges.clear();
         s.ids = vec!["x".repeat(MAX_ID_LEN + 1)];
         assert_eq!(s.validate(), Err(ScreenError::TooManyIds));
         s.ids.clear();

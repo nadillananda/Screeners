@@ -16,21 +16,23 @@ full chart with indicators and drawing tools. Everything updates live.
 
 ![A BTC/USDT chart on the 4 hour timeframe with a Fibonacci retracement, a trend line, EMAs, RSI and MACD](docs/assets/chart.jpg)
 
-> Status: early but usable. The screener, charts, saved screens and share
-> links work. Accounts, alerts and more exchanges are on the
-> [roadmap](docs/PRD.md#15-milestones).
+> Status: early but usable. The screener, charts, share links, passkey
+> accounts and alerts work. OKX, Bybit and Kraken are built but off by
+> default; see the [roadmap](docs/PRD.md#15-milestones).
 
 ## What you can do
 
 **Screen the market**
 
-- Live 24h stats for every Binance spot pair in USDT and USDC
+- Live 24h stats for every Binance spot pair in USDT, USDC and USD
 - RSI 14, distance from EMA 20 and EMA 50, ATR 14 and relative volume for the
   200 most traded pairs, updating with the open candle
 - Presets (top gainers, top losers, volume spike, oversold, overbought), quick
   quote tabs, search with the `/` key, and custom filters
 - A summary strip with market breadth, 24h volume and an average-RSI gauge
-- A watchlist with stars, choose your columns, and share any screen as a link
+- A watchlist with stars, and share any screen as a link
+- Columns you can hide, drag into any order and resize; the layout travels
+  with a shared link
 
 **Chart any coin**
 
@@ -43,6 +45,23 @@ full chart with indicators and drawing tools. Everything updates live.
   long and short position, and text notes
 - Magnet snapping, undo and redo, lock and hide, and drawings saved per coin
 - Older history loads as you scroll back; save the chart as an image
+
+**Keep it with an account (optional)**
+
+- Sign up and sign in with a passkey: your fingerprint, face or screen lock.
+  No email, no password
+- Watchlist, columns, chart settings and drawings follow you to every device
+- "My screens" lists what you shared or put an alert on
+- Add passkeys for other devices, sign out everywhere, or delete the account
+  and its data
+
+**Get alerts**
+
+- Turn any screen with a filter into an alert: get told when a coin starts
+  or stops matching it
+- Alerts show up live in every open tab, with an optional desktop
+  notification while the tab is in the background
+- Optional webhook per alert, signed with HMAC-SHA256, to feed your own bot
 
 **Use it comfortably**
 
@@ -67,8 +86,11 @@ Open <http://localhost:8080>. Prices show up within seconds and indicators
 fill in once history has loaded. If port 8080 is taken, run
 `WEB_PORT=8088 docker compose up --build` instead.
 
-Prices come from Binance's public market-data hosts by default. To use the
-main Binance hosts instead, see `.env.example`.
+Prices come from Binance's public market-data hosts by default. To add OKX,
+Bybit or Kraken, set `EXCHANGES=binance,okx,bybit,kraken`. On a server, set
+`PUBLIC_URL` to the address people open (for example
+`https://screeners.example.com`): passkeys only work on that address. All
+settings are listed in `.env.example`.
 
 ## Developing
 
@@ -92,16 +114,17 @@ TypeScript protocol types after you change Rust message types.
 | Wire format | MessagePack over WebSocket, TypeScript types generated with `ts-rs` |
 | Web | React, TypeScript, Vite, TanStack Table and Virtual, Zustand |
 | Charts | Lightweight Charts v5 with our own drawing layer and indicator math |
-| Storage | PostgreSQL 17 with TimescaleDB |
+| Storage | PostgreSQL 17 with TimescaleDB: accounts, screens, alerts, candles with hourly and daily rollups |
+| Accounts | Passkeys with webauthn-rs, sessions in `HttpOnly` cookies |
 | Edge | Caddy with automatic HTTPS and a strict CSP |
 
 ```
 crates/core     types, indicators, screens, protocol (no I/O)
-crates/feeds    exchange adapters, chart history client, live candle hub
+crates/feeds    shared spot runner, Binance, OKX, Bybit and Kraken adapters, candle hub
 crates/engine   live state, snapshots, per-client views, market summary
 crates/store    PostgreSQL and migrations
-crates/server   the binary: HTTP, WebSocket, candle cache, limits
-web/            React client (features/screener, features/chart)
+crates/server   the binary: HTTP, WebSocket, passkeys, alerts, candle cache, limits
+web/            React client (features/screener, chart, account, alerts)
 infra/          Dockerfiles and Caddy config
 docs/           PRD, architecture, decision records, research notes, brand
 ```

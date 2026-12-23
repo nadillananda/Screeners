@@ -29,7 +29,7 @@ pub async fn list(
     State(state): State<AppState>,
     Query(q): Query<CandleQuery>,
 ) -> Result<Json<CandlesOut>, ApiError> {
-    let service = state.candles.as_ref().ok_or(ApiError::Unavailable("chart data"))?;
+    let charts = state.charts.as_ref().ok_or(ApiError::Unavailable("chart data"))?;
     let interval: Interval = q.interval.parse().map_err(ApiError::BadRequest)?;
     let limit = q.limit.unwrap_or(DEFAULT_LIMIT);
     if !(1..=MAX_LIMIT).contains(&limit) {
@@ -38,10 +38,10 @@ pub async fn list(
     if q.end.is_some_and(|end| end < 0) {
         return Err(ApiError::BadRequest("end must be a positive timestamp".into()));
     }
-    let native = state.snapshots.borrow().pairs.get(&q.pair).map(|p| p.native.clone());
-    let native = native.ok_or(ApiError::NotFound)?;
+    let pair = state.snapshots.borrow().pairs.get(&q.pair).cloned();
+    let pair = pair.ok_or(ApiError::NotFound)?;
 
-    let candles = service.candles(&native, interval, limit, q.end).await.map_err(|err| {
+    let candles = charts.candles(&pair, interval, limit, q.end).await.map_err(|err| {
         tracing::warn!(err = %screeners_feeds::ErrorChain(&err), pair = %q.pair, "candle fetch failed");
         ApiError::Upstream
     })?;

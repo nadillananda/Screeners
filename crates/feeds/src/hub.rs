@@ -1,11 +1,13 @@
-//! Live candle streams for charts.
+//! Live candle streams over one shared WebSocket per exchange.
 //!
-//! A chart can show any pair at any timeframe, so these streams are opened on
-//! demand over one shared WebSocket. Each stream is reference counted: the
-//! first viewer subscribes it at Binance and the last one to leave
-//! unsubscribes it. Viewers receive updates through a broadcast channel.
+//! Streams are opened on demand and reference counted: the first viewer
+//! subscribes a stream upstream and the last one to leave unsubscribes it.
+//! Viewers receive updates through a broadcast channel. What differs between
+//! exchanges (URL, stream names, control messages, payload format, keepalive)
+//! lives behind [`StreamProtocol`].
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -16,17 +18,35 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-use super::wire::KlineEvent;
 use crate::{Backoff, ErrorChain, FeedError};
 
-/// Upper bound on distinct streams, well under Binance's 1,024 per connection.
-const MAX_STREAMS: usize = 300;
-/// Binance accepts 5 control messages per second; one per tick stays under.
+/// Most exchanges accept about five control messages per second; one batch
+/// per tick stays under that.
 const CONTROL_TICK: Duration = Duration::from_millis(250);
-const CONTROL_BATCH: usize = 50;
 const CHANNEL_CAPACITY: usize = 64;
 
 type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// How to talk to one exchange's live candle stream.
+pub trait StreamProtocol: Send + Sync + 'static {
+    /// Full WebSocket URL.
+    fn url(&self) -> String;
+    /// Key for one pair and timeframe. `parse` must return the same key.
+    fn stream_name(&self, native: &str, interval: Interval) -> String;
+    /// Messages that subscribe (or unsubscribe) these streams.
+    fn control(&self, subscribe: bool, names: &[String], id: u64) -> Vec<String>;
+    /// Most stream names one control message may carry.
+    fn batch(&self) -> usize {
+        50
+    }
+    /// Candle updates in one text frame, as (stream name, candle, closed).
+    fn parse(&self, text: &str) -> Vec<(String, Candle, bool)>;
+    /// An application-level ping and how often to send it, when the
+    /// exchange closes quiet connections.
+    fn keepalive(&self) -> Option<(Duration, String)> {
+        None
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HubEvent {
@@ -62,33 +82,30 @@ enum Cmd {
     Release(String),
 }
 
-/// Handle to the hub task. Cheap to clone.
+/// Handle to a hub task. Cheap to clone. The task stops when every handle
+/// and watch is gone.
 #[derive(Clone)]
 pub struct KlineHub {
     cmds: mpsc::UnboundedSender<Cmd>,
+    protocol: Arc<dyn StreamProtocol>,
 }
 
 impl KlineHub {
-    /// Starts the hub task. `ws_url` is the stream host, for example
-    /// `wss://data-stream.binance.vision`.
-    pub fn spawn(ws_url: String) -> Self {
+    /// Starts a hub that allows at most `max_streams` streams at once.
+    pub fn spawn(protocol: Arc<dyn StreamProtocol>, max_streams: usize) -> Self {
         let (cmds, rx) = mpsc::unbounded_channel();
-        tokio::spawn(run(format!("{ws_url}/ws"), rx));
-        Self { cmds }
+        tokio::spawn(run(Arc::clone(&protocol), max_streams, rx));
+        Self { cmds, protocol }
     }
 
     /// Returns `None` when the hub is full or has stopped.
     pub async fn watch(&self, native: &str, interval: Interval) -> Option<KlineWatch> {
-        let name = stream_name(native, interval);
+        let name = self.protocol.stream_name(native, interval);
         let (reply, rx) = oneshot::channel();
         self.cmds.send(Cmd::Watch { name: name.clone(), reply }).ok()?;
         let events = rx.await.ok()??;
         Some(KlineWatch { events, _release: Release { name, cmds: self.cmds.clone() } })
     }
-}
-
-fn stream_name(native: &str, interval: Interval) -> String {
-    format!("{}@kline_{}", native.to_ascii_lowercase(), interval.as_str())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,19 +116,23 @@ enum Control {
 
 /// Who watches what, and which control messages still have to go upstream.
 /// No I/O here, so it can be tested directly.
-#[derive(Default)]
 struct Registry {
+    max: usize,
     streams: HashMap<String, (broadcast::Sender<HubEvent>, usize)>,
     pending: VecDeque<Control>,
 }
 
 impl Registry {
+    fn new(max: usize) -> Self {
+        Self { max, streams: HashMap::new(), pending: VecDeque::new() }
+    }
+
     fn watch(&mut self, name: String) -> Option<broadcast::Receiver<HubEvent>> {
         if let Some((tx, refs)) = self.streams.get_mut(&name) {
             *refs += 1;
             return Some(tx.subscribe());
         }
-        if self.streams.len() >= MAX_STREAMS {
+        if self.streams.len() >= self.max {
             return None;
         }
         let (tx, rx) = broadcast::channel(CHANNEL_CAPACITY);
@@ -150,11 +171,11 @@ impl Registry {
         self.pending = self.streams.keys().cloned().map(Control::Subscribe).collect();
     }
 
-    /// Up to `CONTROL_BATCH` pending messages of the same kind.
-    fn next_batch(&mut self) -> Option<(&'static str, Vec<String>)> {
+    /// Up to `limit` pending names of the same kind: (subscribe?, names).
+    fn next_batch(&mut self, limit: usize) -> Option<(bool, Vec<String>)> {
         let subscribe = matches!(self.pending.front()?, Control::Subscribe(_));
         let mut names = Vec::new();
-        while names.len() < CONTROL_BATCH {
+        while names.len() < limit.max(1) {
             match self.pending.front() {
                 Some(Control::Subscribe(n)) if subscribe => names.push(n.clone()),
                 Some(Control::Unsubscribe(n)) if !subscribe => names.push(n.clone()),
@@ -162,7 +183,7 @@ impl Registry {
             }
             self.pending.pop_front();
         }
-        Some((if subscribe { "SUBSCRIBE" } else { "UNSUBSCRIBE" }, names))
+        Some((subscribe, names))
     }
 
     fn publish(&self, name: &str, event: HubEvent) {
@@ -179,8 +200,13 @@ impl Registry {
     }
 }
 
-async fn run(url: String, mut cmds: mpsc::UnboundedReceiver<Cmd>) {
-    let mut reg = Registry::default();
+async fn run(
+    protocol: Arc<dyn StreamProtocol>,
+    max: usize,
+    mut cmds: mpsc::UnboundedReceiver<Cmd>,
+) {
+    let url = protocol.url();
+    let mut reg = Registry::new(max);
     let mut ws: Option<WsStream> = None;
     let mut backoff = Backoff::default();
     let mut retry_at: Option<Instant> = None;
@@ -188,6 +214,11 @@ async fn run(url: String, mut cmds: mpsc::UnboundedReceiver<Cmd>) {
     let mut next_id: u64 = 1;
     let mut tick = tokio::time::interval(CONTROL_TICK);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let (ping_every, ping_text) = protocol
+        .keepalive()
+        .map_or((Duration::from_secs(3600), None), |(every, text)| (every, Some(text)));
+    let mut ping = tokio::time::interval(ping_every);
+    ping.reset();
 
     loop {
         let wanted = !reg.streams.is_empty();
@@ -202,11 +233,11 @@ async fn run(url: String, mut cmds: mpsc::UnboundedReceiver<Cmd>) {
                         reg.publish_all(HubEvent::Reconnected);
                     }
                     connected_before = true;
-                    tracing::info!(streams = reg.streams.len(), "binance: chart streams connected");
+                    tracing::info!(%url, streams = reg.streams.len(), "candle streams connected");
                 }
                 Err(err) => {
                     let err = FeedError::from(err);
-                    tracing::warn!(err = %ErrorChain(&err), "binance: chart streams connect failed");
+                    tracing::warn!(%url, err = %ErrorChain(&err), "candle streams connect failed");
                     retry_at = Some(Instant::now() + backoff.next_delay());
                 }
             }
@@ -216,7 +247,7 @@ async fn run(url: String, mut cmds: mpsc::UnboundedReceiver<Cmd>) {
                 let _ = stream.close(None).await;
             }
             reg.pending.clear();
-            tracing::debug!("binance: chart streams idle, closed");
+            tracing::debug!(%url, "candle streams idle, closed");
         }
 
         tokio::select! {
@@ -229,18 +260,14 @@ async fn run(url: String, mut cmds: mpsc::UnboundedReceiver<Cmd>) {
             },
             msg = next_message(&mut ws) => match msg {
                 Some(Ok(Message::Text(text))) => {
-                    // Subscription acks ({"result":null,"id":1}) do not parse; skip them.
-                    if let Ok(ev) = serde_json::from_str::<KlineEvent>(&text)
-                        && let Ok(candle) = ev.k.to_candle()
-                    {
-                        let name = format!("{}@kline_{}", ev.s.to_ascii_lowercase(), ev.k.i);
-                        reg.publish(&name, HubEvent::Candle { candle, closed: ev.k.x });
+                    for (name, candle, closed) in protocol.parse(&text) {
+                        reg.publish(&name, HubEvent::Candle { candle, closed });
                     }
                 }
                 Some(Ok(_)) => {}
                 Some(Err(err)) => {
                     let err = FeedError::from(err);
-                    tracing::warn!(err = %ErrorChain(&err), "binance: chart streams dropped");
+                    tracing::warn!(%url, err = %ErrorChain(&err), "candle streams dropped");
                     ws = None;
                     retry_at = Some(Instant::now() + backoff.next_delay());
                 }
@@ -251,14 +278,24 @@ async fn run(url: String, mut cmds: mpsc::UnboundedReceiver<Cmd>) {
             },
             _ = tick.tick() => {
                 if let Some(stream) = ws.as_mut()
-                    && let Some((method, params)) = reg.next_batch()
+                    && let Some((subscribe, names)) = reg.next_batch(protocol.batch())
                 {
-                    let msg = serde_json::json!({ "method": method, "params": params, "id": next_id });
-                    next_id += 1;
-                    if stream.send(Message::Text(msg.to_string().into())).await.is_err() {
-                        ws = None;
-                        retry_at = Some(Instant::now() + backoff.next_delay());
+                    for text in protocol.control(subscribe, &names, next_id) {
+                        next_id += 1;
+                        if stream.send(Message::Text(text.into())).await.is_err() {
+                            ws = None;
+                            retry_at = Some(Instant::now() + backoff.next_delay());
+                            break;
+                        }
                     }
+                }
+            },
+            _ = ping.tick(), if ping_text.is_some() && ws.is_some() => {
+                if let (Some(stream), Some(text)) = (ws.as_mut(), ping_text.as_ref())
+                    && stream.send(Message::Text(text.clone().into())).await.is_err()
+                {
+                    ws = None;
+                    retry_at = Some(Instant::now() + backoff.next_delay());
                 }
             },
             () = sleep_until(retry_at), if ws.is_none() && wanted => {}
@@ -285,54 +322,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stream_names_match_binance() {
-        assert_eq!(stream_name("BTCUSDT", Interval::M15), "btcusdt@kline_15m");
-    }
-
-    #[test]
     fn first_viewer_subscribes_last_viewer_unsubscribes() {
-        let mut reg = Registry::default();
+        let mut reg = Registry::new(10);
         let _a = reg.watch("x".into());
         let _b = reg.watch("x".into());
-        assert_eq!(reg.next_batch(), Some(("SUBSCRIBE", vec!["x".to_string()])));
+        assert_eq!(reg.next_batch(50), Some((true, vec!["x".to_string()])));
         reg.release("x");
-        assert_eq!(reg.next_batch(), None, "one viewer left, stay subscribed");
+        assert_eq!(reg.next_batch(50), None, "one viewer left, stay subscribed");
         reg.release("x");
-        assert_eq!(reg.next_batch(), Some(("UNSUBSCRIBE", vec!["x".to_string()])));
+        assert_eq!(reg.next_batch(50), Some((false, vec!["x".to_string()])));
         assert!(reg.streams.is_empty());
     }
 
     #[test]
     fn quick_open_and_close_sends_nothing() {
-        let mut reg = Registry::default();
+        let mut reg = Registry::new(10);
         let _a = reg.watch("x".into());
         reg.release("x");
-        assert_eq!(reg.next_batch(), None);
+        assert_eq!(reg.next_batch(50), None);
     }
 
     #[test]
-    fn batches_group_by_kind_and_reconnect_resubscribes() {
-        let mut reg = Registry::default();
-        let _a = reg.watch("a".into());
-        let _b = reg.watch("b".into());
-        let (_, names) = reg.next_batch().unwrap_or_default();
-        assert_eq!(names.len(), 2);
+    fn batches_respect_the_limit_and_reconnect_resubscribes() {
+        let mut reg = Registry::new(10);
+        let held: Vec<_> = ["a", "b", "c"].iter().map(|n| reg.watch((*n).into())).collect();
+        assert!(held.iter().all(Option::is_some));
+        let (_, first) = reg.next_batch(2).unwrap_or_default();
+        assert_eq!(first.len(), 2);
+        let (_, rest) = reg.next_batch(2).unwrap_or_default();
+        assert_eq!(rest.len(), 1);
         reg.release("a");
         reg.resubscribe_all();
-        assert_eq!(reg.next_batch(), Some(("SUBSCRIBE", vec!["b".to_string()])));
+        let (subscribe, names) = reg.next_batch(10).unwrap_or_default();
+        assert!(subscribe);
+        assert_eq!(names.len(), 2);
     }
 
     #[test]
     fn refuses_streams_past_the_cap() {
-        let mut reg = Registry::default();
-        let held: Vec<_> = (0..MAX_STREAMS).map(|i| reg.watch(format!("s{i}"))).collect();
+        let mut reg = Registry::new(3);
+        let held: Vec<_> = (0..3).map(|i| reg.watch(format!("s{i}"))).collect();
         assert!(held.iter().all(Option::is_some));
         assert!(reg.watch("one-too-many".into()).is_none());
     }
 
     #[test]
     fn viewers_receive_published_candles() {
-        let mut reg = Registry::default();
+        let mut reg = Registry::new(10);
         let mut rx = reg.watch("x".into()).unwrap_or_else(|| panic!("watch"));
         let candle =
             Candle { open_time: 1, open: 1.0, high: 2.0, low: 0.5, close: 1.5, volume: 3.0 };

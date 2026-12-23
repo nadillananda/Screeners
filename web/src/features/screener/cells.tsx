@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
 import { icons } from '../../components/icons'
+import { exchangeName } from '../../lib/exchanges'
 import { direction, formatPct } from '../../lib/format'
 import type { Row } from '../../lib/protocol/Row'
 import styles from './ScreenerTable.module.css'
@@ -42,10 +43,13 @@ export function Pct({ value, heat = false }: { value: number | null; heat?: bool
 }
 
 export function PairName({ row }: { row: Row }) {
+  // Only worth the space when more than one exchange is live.
+  const many = useScreenerStore((s) => (s.summary?.exchanges.length ?? 0) > 1)
   return (
     <span className={styles.symbol}>
       <span className={styles.base}>{row.base}</span>
       <span className={styles.quote}>/{row.quote}</span>
+      {many && <span className={styles.exchange}>{exchangeName(row.exchange)}</span>}
     </span>
   )
 }

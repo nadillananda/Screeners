@@ -101,6 +101,7 @@ mod tests {
             conditions: vec![],
             quotes: vec![],
             ids: vec![],
+            exchanges: vec![],
             search: None,
             sort: Sort { field: Field::Change24hPct, dir: SortDir::Desc },
             limit: 2,

@@ -76,11 +76,45 @@ pub enum ServerMessage {
     Summary {
         summary: MarketSummary,
     },
+    /// A coin entered or left one of the signed-in user's alert screens.
+    Alert {
+        alert: AlertEvent,
+    },
     Error {
         code: ErrorCode,
         message: String,
     },
     Pong,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AlertEvent {
+    pub alert_id: String,
+    pub screen_name: String,
+    pub pair_id: String,
+    pub kind: AlertKind,
+    pub price: f64,
+    /// Unix milliseconds.
+    #[ts(type = "number")]
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AlertKind {
+    Enter,
+    Leave,
+}
+
+impl AlertKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Enter => "enter",
+            Self::Leave => "leave",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -97,6 +131,7 @@ pub enum ErrorCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::market::Exchange;
     use crate::screen::{Field, Sort, SortDir};
 
     #[test]
@@ -106,6 +141,7 @@ mod tests {
                 conditions: vec![],
                 quotes: vec!["USDT".into()],
                 ids: vec![],
+                exchanges: vec![Exchange::Kraken],
                 search: Some("btc".into()),
                 sort: Sort { field: Field::Change24hPct, dir: SortDir::Desc },
                 limit: 50,

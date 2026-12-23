@@ -3,10 +3,15 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::market::Exchange;
 use crate::screen::Row;
 
 /// Quote assets treated as US dollars when adding up volume.
-const USD_QUOTES: [&str; 5] = ["USDT", "USDC", "FDUSD", "TUSD", "DAI"];
+const USD_QUOTES: [&str; 6] = ["USD", "USDT", "USDC", "FDUSD", "TUSD", "DAI"];
+
+/// When a leader coin trades on several exchanges, the first listed wins.
+const EXCHANGE_ORDER: [Exchange; 5] =
+    [Exchange::Binance, Exchange::Coinbase, Exchange::Kraken, Exchange::Okx, Exchange::Bybit];
 
 /// Coins shown as quick links in the strip, in this order.
 const LEADERS: [&str; 3] = ["BTC", "ETH", "SOL"];
@@ -22,6 +27,8 @@ pub struct MarketSummary {
     /// Mean RSI 14 over pairs that have one. A rough mood gauge, 0 to 100.
     pub avg_rsi: Option<f64>,
     pub leaders: Vec<Quote>,
+    /// Exchanges with at least one live row, in a fixed order.
+    pub exchanges: Vec<Exchange>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -54,12 +61,21 @@ pub fn summarize(rows: &[Row]) -> MarketSummary {
         }
     }
     out.avg_rsi = (rsi_n > 0).then(|| rsi_sum / f64::from(rsi_n));
+    out.exchanges = EXCHANGE_ORDER
+        .iter()
+        .copied()
+        .filter(|ex| rows.iter().any(|r| !r.stale && r.exchange == *ex))
+        .collect();
     out.leaders = LEADERS
         .iter()
         .filter_map(|base| {
-            // Prefer USDT, then USDC, for the same coin.
-            ["USDT", "USDC"].iter().find_map(|quote| {
-                rows.iter().find(|r| !r.stale && r.base == *base && r.quote == *quote)
+            // Prefer USDT, then USDC, then USD, and exchanges in a fixed order.
+            ["USDT", "USDC", "USD"].iter().find_map(|quote| {
+                EXCHANGE_ORDER.iter().find_map(|ex| {
+                    rows.iter().find(|r| {
+                        !r.stale && r.exchange == *ex && r.base == *base && r.quote == *quote
+                    })
+                })
             })
         })
         .map(|r| Quote {
@@ -75,7 +91,6 @@ pub fn summarize(rows: &[Row]) -> MarketSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::market::Exchange;
 
     fn row(base: &str, quote: &str, change: f64, rsi: Option<f64>, stale: bool) -> Row {
         Row {
@@ -110,6 +125,7 @@ mod tests {
         assert_eq!(s.avg_rsi, Some(65.0));
         let leaders: Vec<_> = s.leaders.iter().map(|q| q.id.as_str()).collect();
         assert_eq!(leaders, ["binance:BTC-USDT"], "USDT preferred, stale SOL skipped");
+        assert_eq!(s.exchanges, [Exchange::Binance]);
     }
 
     #[test]

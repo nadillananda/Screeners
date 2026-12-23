@@ -1,0 +1,27 @@
+name: Live exchange check
+
+# Runs the exchange adapters against the real exchanges: on pull requests
+# that touch them, by hand, and once a week to catch API changes. Regional
+# blocks are reported, not failed.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "crates/feeds/**"
+      - ".github/workflows/live-exchanges.yml"
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Exchanges
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo run --locked -p screeners-feeds --example live_check -- binance okx bybit kraken
