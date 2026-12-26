@@ -23,6 +23,7 @@ export function CreateAlertDialog({
   const [name, setName] = useState(defaultName)
   const [onEnter, setOnEnter] = useState(true)
   const [onLeave, setOnLeave] = useState(false)
+  const [push, setPush] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -36,7 +37,7 @@ export function CreateAlertDialog({
     setBusy(true)
     setError(null)
     try {
-      await create({ name: name.trim(), screen, onEnter, onLeave })
+      await create({ name: name.trim(), screen, onEnter, onLeave, push })
       showToast(`Alert on “${name.trim()}” is on. The bell shows what it finds.`)
       onClose()
     } catch (err) {
@@ -90,6 +91,10 @@ export function CreateAlertDialog({
               stops matching
             </label>
           </fieldset>
+          <label className={styles.check}>
+            <input type="checkbox" checked={push} onChange={(e) => setPush(e.target.checked)} />
+            Also push it to my browsers that have push on (turn it on from the bell)
+          </label>
           <p className={styles.hint}>
             The screen is saved to your account and checked every few seconds. You can add a webhook
             or pause it later from the bell.

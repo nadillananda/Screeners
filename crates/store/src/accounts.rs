@@ -187,6 +187,27 @@ impl Store {
         Ok(row.as_ref().map(user).transpose()?)
     }
 
+    /// Moves a live session's expiry to `expires_at`, unless the session is
+    /// older than `max_age_days`. Returns whether it was renewed.
+    pub async fn renew_session(
+        &self,
+        token_hash: &[u8],
+        expires_at: OffsetDateTime,
+        max_age_days: i32,
+    ) -> Result<bool, StoreError> {
+        let done = sqlx::query(
+            "UPDATE sessions SET expires_at = $2
+             WHERE token_hash = $1 AND expires_at > now()
+               AND created_at > now() - make_interval(days => $3)",
+        )
+        .bind(token_hash)
+        .bind(expires_at)
+        .bind(max_age_days)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
     pub async fn delete_session(&self, token_hash: &[u8]) -> Result<(), StoreError> {
         sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
             .bind(token_hash)

@@ -15,6 +15,8 @@ pub const MAX_PUSH_FAILURES: i32 = 10;
 pub struct PushSubscription {
     pub id: Uuid,
     pub user_id: Uuid,
+    /// The session that turned push on.
+    pub session_hash: Vec<u8>,
     pub endpoint: String,
     pub p256dh: Vec<u8>,
     pub auth: Vec<u8>,
@@ -27,6 +29,7 @@ fn subscription(r: &sqlx::postgres::PgRow) -> Result<PushSubscription, StoreErro
     Ok(PushSubscription {
         id: r.try_get("id")?,
         user_id: r.try_get("user_id")?,
+        session_hash: r.try_get("session_hash")?,
         endpoint: r.try_get("endpoint")?,
         p256dh: r.try_get("p256dh")?,
         auth: r.try_get("auth")?,
@@ -36,29 +39,33 @@ fn subscription(r: &sqlx::postgres::PgRow) -> Result<PushSubscription, StoreErro
     })
 }
 
-const COLUMNS: &str = "id, user_id, endpoint, p256dh, auth, label, created_at, last_ok_at";
+const COLUMNS: &str =
+    "id, user_id, session_hash, endpoint, p256dh, auth, label, created_at, last_ok_at";
 
 impl Store {
-    /// Saves a browser's subscription for `user_id`. An endpoint already on
-    /// file moves to this user, since a browser has one subscription and
-    /// whoever signed in last owns it. Returns `None` when the user already
-    /// has the maximum number of devices.
+    /// Saves a browser's subscription for `user_id`, tied to the session
+    /// `session_hash`. An endpoint already on file moves to this user and
+    /// session, since a browser has one subscription and whoever signed in
+    /// last owns it. Returns `None` when the user already has the maximum
+    /// number of devices.
     pub async fn upsert_push_subscription(
         &self,
         user_id: Uuid,
+        session_hash: &[u8],
         endpoint: &str,
         p256dh: &[u8],
         auth: &[u8],
         label: Option<&str>,
     ) -> Result<Option<Uuid>, StoreError> {
         let row = sqlx::query(
-            "INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, label)
-             SELECT $1, $2, $3, $4, $5, $6
+            "INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, label, session_hash)
+             SELECT $1, $2, $3, $4, $5, $6, $8
              WHERE EXISTS (SELECT 1 FROM push_subscriptions WHERE endpoint = $3 AND user_id = $2)
                 OR (SELECT count(*) FROM push_subscriptions WHERE user_id = $2) < $7
              ON CONFLICT (endpoint) DO UPDATE
-             SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
-                 label = EXCLUDED.label, failures = 0
+             SET user_id = EXCLUDED.user_id, session_hash = EXCLUDED.session_hash,
+                 p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, label = EXCLUDED.label,
+                 failures = 0
              RETURNING id",
         )
         .bind(Uuid::new_v4())
@@ -68,6 +75,7 @@ impl Store {
         .bind(auth)
         .bind(label)
         .bind(MAX_PUSH_DEVICES)
+        .bind(session_hash)
         .fetch_optional(&self.pool)
         .await?;
         row.map(|r| r.try_get("id")).transpose().map_err(Into::into)
@@ -111,15 +119,6 @@ impl Store {
                 .execute(&self.pool)
                 .await?;
         Ok(done.rows_affected() > 0)
-    }
-
-    /// Removes every device of a user, e.g. after "sign out everywhere".
-    pub async fn delete_push_for_user(&self, user_id: Uuid) -> Result<u64, StoreError> {
-        let done = sqlx::query("DELETE FROM push_subscriptions WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&self.pool)
-            .await?;
-        Ok(done.rows_affected())
     }
 
     /// Records one delivery. A subscription the push service no longer

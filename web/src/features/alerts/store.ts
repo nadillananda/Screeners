@@ -22,6 +22,8 @@ interface AlertsState {
   panelOpen: boolean
   /** Desktop notifications while the tab is in the background. */
   desktop: boolean
+  /** Web Push on this browser: unknown until checked, then on or off. */
+  push: 'unknown' | 'on' | 'off'
 
   load: () => Promise<void>
   create: (input: {
@@ -29,6 +31,7 @@ interface AlertsState {
     screen: Screen
     onEnter: boolean
     onLeave: boolean
+    push?: boolean
   }) => Promise<AlertInfo>
   update: (id: string, patch: Parameters<typeof alertsApi.update>[1]) => Promise<void>
   remove: (id: string) => Promise<void>
@@ -36,6 +39,7 @@ interface AlertsState {
   openPanel: () => void
   closePanel: () => void
   setDesktop: (on: boolean) => void
+  setPush: (push: AlertsState['push']) => void
   reset: () => void
 }
 
@@ -68,14 +72,21 @@ export const useAlertsStore = create<AlertsState>()((set, get) => ({
   unread: 0,
   panelOpen: false,
   desktop: load<boolean>(NOTIFY_KEY, false),
+  push: 'unknown',
 
   load: async () => {
     const [alerts, events] = await Promise.all([alertsApi.list(), alertsApi.events(MAX_EVENTS)])
     const unread = get().panelOpen ? 0 : countUnread(events, load<number>(SEEN_KEY, 0))
     set({ alerts, events, loaded: true, unread })
   },
-  create: async ({ name, screen, onEnter, onLeave }) => {
-    const alert = await alertsApi.create({ name, screen, on_enter: onEnter, on_leave: onLeave })
+  create: async ({ name, screen, onEnter, onLeave, push = true }) => {
+    const alert = await alertsApi.create({
+      name,
+      screen,
+      on_enter: onEnter,
+      on_leave: onLeave,
+      push,
+    })
     set((s) => ({ alerts: [...s.alerts, alert] }))
     return alert
   },
@@ -105,5 +116,6 @@ export const useAlertsStore = create<AlertsState>()((set, get) => ({
     save(NOTIFY_KEY, desktop)
     set({ desktop })
   },
+  setPush: (push) => set({ push }),
   reset: () => set({ alerts: [], events: [], loaded: false, unread: 0, panelOpen: false }),
 }))

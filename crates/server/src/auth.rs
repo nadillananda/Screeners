@@ -5,7 +5,8 @@
 //! - Ceremony state (the challenge between "start" and "finish") lives in
 //!   memory for five minutes, keyed by a random id in a short-lived cookie.
 //! - Sessions are random 256-bit tokens in an `HttpOnly`, `Secure` cookie.
-//!   The database stores only their SHA-256 hash. Browsers accept `Secure`
+//!   The database stores only their SHA-256 hash. A session lasts 30 days
+//!   from its last use (renewed when the app loads), and a year at most. Browsers accept `Secure`
 //!   cookies from `http://localhost` too, so local development still works
 //!   (older Safari releases are the exception).
 
@@ -32,6 +33,8 @@ use crate::error::ApiError;
 pub const SESSION_COOKIE: &str = "screeners_session";
 pub const CEREMONY_COOKIE: &str = "screeners_ceremony";
 const SESSION_DAYS: i64 = 30;
+/// A session renews while used, but never lives longer than this.
+pub const SESSION_MAX_DAYS: i32 = 365;
 const CEREMONY_TTL: Duration = Duration::from_secs(300);
 const MAX_CEREMONIES: usize = 10_000;
 

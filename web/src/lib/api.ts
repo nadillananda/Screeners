@@ -39,11 +39,23 @@ export interface AlertInfo {
   on_enter: boolean
   on_leave: boolean
   active: boolean
+  /** Also sent with Web Push to the user's devices. */
+  push: boolean
   webhook_url: string | null
   webhook_secret: string | null
   webhook_paused: boolean
   webhook_error: string | null
   created_at: string
+}
+
+/** A browser with push turned on. */
+export interface PushDevice {
+  id: string
+  label: string | null
+  /** Turned on from this browser. */
+  current: boolean
+  created_at: string
+  last_ok_at: string | null
 }
 
 export interface AlertEventInfo {
@@ -176,20 +188,37 @@ export const userData = {
 
 export const alertsApi = {
   list: () => request<AlertInfo[]>('GET', '/api/v1/me/alerts'),
-  create: (body: { name: string; screen: Screen; on_enter: boolean; on_leave: boolean }) =>
-    request<AlertInfo>('POST', '/api/v1/me/alerts', body),
+  create: (body: {
+    name: string
+    screen: Screen
+    on_enter: boolean
+    on_leave: boolean
+    push?: boolean
+  }) => request<AlertInfo>('POST', '/api/v1/me/alerts', body),
   update: (
     id: string,
     patch: {
       on_enter?: boolean
       on_leave?: boolean
       active?: boolean
+      push?: boolean
       webhook_url?: string | null
     },
   ) => request<AlertInfo>('PATCH', `/api/v1/me/alerts/${enc(id)}`, patch),
   remove: (id: string) => request<void>('DELETE', `/api/v1/me/alerts/${enc(id)}`),
   events: (limit = 50) =>
     request<AlertEventInfo[]>('GET', `/api/v1/me/alerts/events?limit=${limit}`),
+}
+
+/** Web Push: the server's key and the browsers with push turned on. */
+export const pushApi = {
+  key: () => request<{ public_key: string }>('GET', '/api/v1/push/key'),
+  devices: () => request<PushDevice[]>('GET', '/api/v1/me/push'),
+  add: (sub: PushSubscriptionJSON & { label?: string }) =>
+    request<PushDevice>('POST', '/api/v1/me/push', sub),
+  removeEndpoint: (endpoint: string) => request<void>('DELETE', '/api/v1/me/push', { endpoint }),
+  remove: (id: string) => request<void>('DELETE', `/api/v1/me/push/${enc(id)}`),
+  test: () => request<{ sent: number; failed: number }>('POST', '/api/v1/me/push/test'),
 }
 
 /** WebSocket URL on the same origin as the page. */

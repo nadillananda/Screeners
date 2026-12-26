@@ -12,7 +12,10 @@ use uuid::Uuid;
 use webauthn_rs::prelude::{CreationChallengeResponse, RegisterPublicKeyCredential};
 
 use crate::app::AppState;
-use crate::auth::{Ceremony, RequireUser, SESSION_COOKIE, clean_name, parse_passkey, token_hash};
+use crate::auth::{
+    Ceremony, RequireUser, SESSION_COOKIE, SESSION_MAX_DAYS, clean_name, parse_passkey,
+    session_expiry, token_hash,
+};
 use crate::error::ApiError;
 use crate::routes::auth::{parts, require_discoverable, webauthn_failed};
 use crate::routes::screens::ScreenOut;
@@ -59,12 +62,21 @@ pub(crate) async fn me_out(store: &Store, user: User) -> Result<MeOut, ApiError>
     })
 }
 
+/// The app calls this on every load, so it also renews the session (and its
+/// cookie) for another 30 days.
 pub async fn get(
     State(state): State<AppState>,
     RequireUser(user): RequireUser,
-) -> Result<Json<MeOut>, ApiError> {
-    let (_, store) = parts(&state)?;
-    Ok(Json(me_out(store, user).await?))
+    jar: CookieJar,
+) -> Result<(CookieJar, Json<MeOut>), ApiError> {
+    let (auth, store) = parts(&state)?;
+    let mut jar = jar;
+    if let Some(token) = jar.get(SESSION_COOKIE).map(|c| c.value().to_string())
+        && store.renew_session(&token_hash(&token), session_expiry(), SESSION_MAX_DAYS).await?
+    {
+        jar = jar.add(auth.session_cookie(token));
+    }
+    Ok((jar, Json(me_out(store, user).await?)))
 }
 
 #[derive(Deserialize)]
@@ -103,9 +115,8 @@ pub async fn sign_out_everywhere(
     jar: CookieJar,
 ) -> Result<(CookieJar, StatusCode), ApiError> {
     let (auth, store) = parts(&state)?;
+    // Push subscriptions belong to sessions, so they go too.
     store.delete_sessions_for(user.id).await?;
-    // Signed-out devices should not keep getting alerts either.
-    store.delete_push_for_user(user.id).await?;
     if let Some(token) = jar.get(SESSION_COOKIE) {
         store.delete_session(&token_hash(token.value())).await?;
     }

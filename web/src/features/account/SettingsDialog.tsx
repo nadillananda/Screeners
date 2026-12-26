@@ -1,10 +1,13 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Dialog } from '../../components/Dialog'
 import { icons } from '../../components/icons'
 import ui from '../../components/ui.module.css'
+import { type PushDevice, pushApi } from '../../lib/api'
 import { timeAgo } from '../../lib/format'
 import { passkeyErrorMessage } from '../../lib/passkeys'
+import { disablePush } from '../../lib/push'
 import { showToast } from '../../lib/toast'
+import { useAlertsStore } from '../alerts/store'
 import styles from './Account.module.css'
 import { useAccountStore } from './store'
 
@@ -108,6 +111,8 @@ export function SettingsDialog() {
         </div>
       </section>
 
+      <PushDevices />
+
       <section className={styles.section}>
         <h3>Sessions</h3>
         <p className={styles.hint}>Signs out every browser where this account is open.</p>
@@ -163,5 +168,79 @@ export function SettingsDialog() {
         </p>
       )}
     </Dialog>
+  )
+}
+
+/** Browsers that get alerts with Web Push. Hidden when the server has no push. */
+function PushDevices() {
+  const [devices, setDevices] = useState<PushDevice[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const setPush = useAlertsStore((s) => s.setPush)
+
+  const refresh = useCallback(() => {
+    pushApi
+      .devices()
+      .then(setDevices)
+      .catch(() => setDevices(null))
+  }, [])
+  useEffect(refresh, [refresh])
+
+  if (devices == null) return null
+
+  const remove = async (device: PushDevice) => {
+    setBusy(true)
+    try {
+      if (device.current) {
+        await disablePush()
+        setPush('off')
+      } else {
+        await pushApi.remove(device.id)
+      }
+      showToast('Push turned off for that browser.')
+    } catch (err) {
+      showToast((err as Error).message)
+    } finally {
+      setBusy(false)
+      refresh()
+    }
+  }
+
+  return (
+    <section className={styles.section}>
+      <h3>Push notifications</h3>
+      <p className={styles.hint}>
+        Browsers that get your alerts even with Screeners closed. Turn it on from the bell. Signing
+        out on a browser turns push off there too.
+      </p>
+      {devices.length === 0 ? (
+        <p className={styles.hint}>No browser has push on yet.</p>
+      ) : (
+        <ul className={styles.list}>
+          {devices.map((d) => (
+            <li key={d.id} className={styles.item}>
+              {icons.bell}
+              <div className={styles.itemText}>
+                <strong>
+                  {d.label ?? 'A browser'}
+                  {d.current ? ' (this browser)' : ''}
+                </strong>
+                <span>
+                  Added {timeAgo(d.created_at)} ·{' '}
+                  {d.last_ok_at ? `last alert ${timeAgo(d.last_ok_at)}` : 'nothing sent yet'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={ui.button}
+                disabled={busy}
+                onClick={() => void remove(d)}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }

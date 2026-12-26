@@ -6,6 +6,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum_extra::extract::cookie::CookieJar;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use screeners_store::{MAX_PUSH_DEVICES, PushSubscription, Store};
@@ -14,7 +15,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::app::AppState;
-use crate::auth::{RequireUser, clean_name};
+use crate::auth::{RequireUser, SESSION_COOKIE, clean_name, token_hash};
 use crate::error::ApiError;
 use crate::outbound;
 use crate::push::{Notification, Push, valid_keys};
@@ -44,25 +45,39 @@ pub async fn key(State(state): State<AppState>) -> Result<Json<KeyOut>, ApiError
 pub struct DeviceOut {
     id: Uuid,
     label: Option<String>,
+    /// Turned on from the browser making this request.
+    current: bool,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339::option")]
     last_ok_at: Option<OffsetDateTime>,
 }
 
-impl From<PushSubscription> for DeviceOut {
-    fn from(s: PushSubscription) -> Self {
-        Self { id: s.id, label: s.label, created_at: s.created_at, last_ok_at: s.last_ok_at }
+impl DeviceOut {
+    fn new(s: PushSubscription, session: Option<&[u8]>) -> Self {
+        Self {
+            current: session == Some(s.session_hash.as_slice()),
+            id: s.id,
+            label: s.label,
+            created_at: s.created_at,
+            last_ok_at: s.last_ok_at,
+        }
     }
+}
+
+fn session_of(jar: &CookieJar) -> Option<Vec<u8>> {
+    jar.get(SESSION_COOKIE).map(|c| token_hash(c.value()))
 }
 
 pub async fn list(
     State(state): State<AppState>,
     RequireUser(user): RequireUser,
+    jar: CookieJar,
 ) -> Result<Json<Vec<DeviceOut>>, ApiError> {
     let (store, _) = parts(&state)?;
+    let session = session_of(&jar);
     let devices = store.push_subscriptions(user.id).await?;
-    Ok(Json(devices.into_iter().map(DeviceOut::from).collect()))
+    Ok(Json(devices.into_iter().map(|d| DeviceOut::new(d, session.as_deref())).collect()))
 }
 
 /// The browser's `PushSubscription.toJSON()`, plus a name for the device.
@@ -83,12 +98,15 @@ fn decode(b64: &str) -> Option<Vec<u8>> {
     URL_SAFE_NO_PAD.decode(b64.trim().trim_end_matches('=')).ok()
 }
 
+/// Turns push on for this browser, for as long as this session lasts.
 pub async fn add(
     State(state): State<AppState>,
     RequireUser(user): RequireUser,
+    jar: CookieJar,
     Json(body): Json<SubscribeIn>,
 ) -> Result<(StatusCode, Json<DeviceOut>), ApiError> {
     let (store, _) = parts(&state)?;
+    let session = session_of(&jar).ok_or(ApiError::Unauthorized)?;
     outbound::validate_url(&body.endpoint, MAX_ENDPOINT)
         .map_err(|e| ApiError::BadRequest(format!("push endpoint: {e}")))?;
     let (Some(p256dh), Some(auth)) = (decode(&body.keys.p256dh), decode(&body.keys.auth)) else {
@@ -102,7 +120,14 @@ pub async fn add(
         _ => None,
     };
     let id = store
-        .upsert_push_subscription(user.id, &body.endpoint, &p256dh, &auth, label.as_deref())
+        .upsert_push_subscription(
+            user.id,
+            &session,
+            &body.endpoint,
+            &p256dh,
+            &auth,
+            label.as_deref(),
+        )
         .await?
         .ok_or_else(|| {
             ApiError::Conflict(format!(
@@ -115,7 +140,7 @@ pub async fn add(
         .into_iter()
         .find(|d| d.id == id)
         .ok_or(ApiError::Internal)?;
-    Ok((StatusCode::CREATED, Json(device.into())))
+    Ok((StatusCode::CREATED, Json(DeviceOut::new(device, Some(&session)))))
 }
 
 #[derive(Deserialize)]

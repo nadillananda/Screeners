@@ -3,6 +3,9 @@
 CREATE TABLE push_subscriptions (
     id         uuid PRIMARY KEY,
     user_id    uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    -- The sign-in session of the browser. Signing out, "sign out everywhere"
+    -- and session expiry all end push on that browser with it.
+    session_hash bytea NOT NULL REFERENCES sessions (token_hash) ON DELETE CASCADE,
     -- The push service URL. Anyone holding it can queue messages for that
     -- browser (they stay unreadable without the keys below), so it is
     -- treated like a secret and never logged.
@@ -17,6 +20,7 @@ CREATE TABLE push_subscriptions (
     failures   integer NOT NULL DEFAULT 0
 );
 CREATE INDEX push_subscriptions_user_idx ON push_subscriptions (user_id);
+CREATE INDEX push_subscriptions_session_idx ON push_subscriptions (session_hash);
 
 -- Secrets the server creates once and keeps, such as its VAPID key.
 CREATE TABLE server_keys (
