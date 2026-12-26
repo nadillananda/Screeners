@@ -88,7 +88,8 @@ export function useChart(
         ctrl.layer.selectedId = s.selectedId
         ctrl.layer.refresh()
       }
-      if (prev && s.tool !== prev.tool && s.tool === 'cursor') interaction.current?.cancel()
+      // Picking another tool drops a drawing that is still being placed.
+      if (prev && s.tool !== prev.tool) interaction.current?.cancel()
     }
     apply()
     return useChartStore.subscribe((s, prev) => apply(s, prev))

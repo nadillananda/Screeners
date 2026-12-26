@@ -51,7 +51,7 @@ export function ChartToolbar(p: Props) {
   const typeLabel = CHART_TYPES.find((t) => t.value === chartType)?.label ?? 'Candles'
 
   return (
-    <div className={styles.toolbar} role="toolbar" aria-label="Chart settings">
+    <div className={styles.toolbar} role="toolbar" aria-label="Chart controls">
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset breaks inline flex layout in Chrome; role="group" is valid ARIA */}
       <div role="group" className={ui.segmented} aria-label="Timeframe">
         {INTERVALS.map((i) => (
