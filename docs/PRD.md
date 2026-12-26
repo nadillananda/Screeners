@@ -5,7 +5,7 @@
 | Status | v0.3: passkey accounts, sync, alerts, column layout and candle storage shipped; OKX, Bybit and Kraken adapters built (off by default) |
 | Owner | @nadillananda |
 | Last updated | 2026-12-23 |
-| License | MIT |
+| License | MPL-2.0 (ADR 0013) |
 
 ## 1. Summary
 

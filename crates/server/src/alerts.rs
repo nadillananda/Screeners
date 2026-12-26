@@ -47,12 +47,18 @@ pub struct UserEvent {
 pub struct Alerts {
     pub events: broadcast::Sender<UserEvent>,
     reload: Notify,
+    /// `PUBLIC_URL` origin, for links in webhook payloads.
+    site: String,
 }
 
 impl Alerts {
-    pub fn spawn(store: Store, snapshots: watch::Receiver<Arc<Snapshot>>) -> Arc<Self> {
+    pub fn spawn(
+        store: Store,
+        snapshots: watch::Receiver<Arc<Snapshot>>,
+        site: String,
+    ) -> Arc<Self> {
         let (events, _) = broadcast::channel(1024);
-        let alerts = Arc::new(Self { events, reload: Notify::new() });
+        let alerts = Arc::new(Self { events, reload: Notify::new(), site });
         tokio::spawn(run(Arc::clone(&alerts), store, snapshots));
         alerts
     }
@@ -215,7 +221,7 @@ async fn deliver(
             tracing::warn!(alert = %alert.id, "webhook skipped: too many in flight");
             continue;
         };
-        let body = serde_json::json!({ "screen": alert.screen_name, "events": batch });
+        let body = webhook_body(&alerts.site, alert, &batch);
         let (id, store, alerts) = (alert.id, store.clone(), Arc::clone(alerts));
         tokio::spawn(async move {
             let result = webhooks::deliver(&url, &secret, &body).await;
@@ -232,6 +238,26 @@ async fn deliver(
             }
         });
     }
+}
+
+/// What a webhook receives: the screen, its link, and each event with a
+/// link to the coin's chart.
+fn webhook_body(site: &str, alert: &Alert, events: &[AlertEvent]) -> serde_json::Value {
+    let events: Vec<serde_json::Value> = events
+        .iter()
+        .map(|e| {
+            let mut v = serde_json::to_value(e).unwrap_or_default();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("chart_url".into(), format!("{site}/?chart={}", e.pair_id).into());
+            }
+            v
+        })
+        .collect();
+    serde_json::json!({
+        "screen": alert.screen_name,
+        "screen_url": format!("{site}/?s={}", alert.screen_slug),
+        "events": events,
+    })
 }
 
 #[cfg(test)]
@@ -330,6 +356,23 @@ mod tests {
         let events = check(&mut t, &snap(vec![row("a", 20.0), row("b", 7.0)]), now);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].1.pair_id, "b");
+    }
+
+    #[test]
+    fn webhook_bodies_link_back_to_the_app() {
+        let t = tracked(false, 100);
+        let event = AlertEvent {
+            alert_id: t.alert.id.to_string(),
+            screen_name: "Movers".into(),
+            pair_id: "binance:BTC-USDT".into(),
+            kind: AlertKind::Enter,
+            price: 1.0,
+            at: 0,
+        };
+        let body = webhook_body("https://s.example", &t.alert, &[event]);
+        assert_eq!(body["screen_url"], "https://s.example/?s=abcdefgh");
+        assert_eq!(body["events"][0]["chart_url"], "https://s.example/?chart=binance:BTC-USDT");
+        assert_eq!(body["events"][0]["pair_id"], "binance:BTC-USDT");
     }
 
     #[test]

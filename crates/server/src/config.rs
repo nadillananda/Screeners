@@ -14,9 +14,12 @@ use webauthn_rs::prelude::Url;
 pub struct Config {
     pub bind: SocketAddr,
     pub database_url: Option<String>,
-    /// Browser origins allowed to call the API and open `/ws`. Empty means
-    /// same-origin only.
+    /// Other sites' origins allowed to call the API and open `/ws` (they
+    /// also get CORS headers). The app's own address is always allowed.
     pub allowed_origins: Vec<String>,
+    /// `allowed_origins` plus the origin of `public_url`: whose writes and
+    /// WebSocket upgrades are accepted, besides plain same-origin requests.
+    pub trusted_origins: Vec<String>,
     /// Read the client IP from `X-Forwarded-For`. Only enable behind a proxy
     /// you control (the bundled Caddy setup does this).
     pub trust_proxy: bool,
@@ -28,7 +31,8 @@ pub struct Config {
     pub spot: SpotConfig,
     /// Write closed 1-minute candles to the database (needs `DATABASE_URL`).
     pub store_candles: bool,
-    /// Where people open the app. Passkeys are bound to this origin.
+    /// Where people open the app, e.g. `https://screeners.example.com`.
+    /// Passkeys, links in webhooks and the origin check all use it.
     pub public_url: Url,
 }
 
@@ -36,10 +40,15 @@ impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let defaults = SpotConfig::default();
         let store_candles: bool = parse("STORE_CANDLES", "true")?;
+        let public_url = public_url()?;
+        let allowed_origins = list("ALLOWED_ORIGINS");
+        let mut trusted_origins = allowed_origins.clone();
+        trusted_origins.push(public_url.origin().ascii_serialization());
         let cfg = Self {
             bind: parse("BIND_ADDR", "0.0.0.0:8080")?,
             database_url: var("DATABASE_URL"),
-            allowed_origins: list("ALLOWED_ORIGINS"),
+            allowed_origins,
+            trusted_origins,
             trust_proxy: parse("TRUST_PROXY", "false")?,
             max_ws_per_ip: parse("MAX_WS_PER_IP", "20")?,
             api_requests_per_minute: parse("API_REQUESTS_PER_MINUTE", "120")?,
@@ -55,12 +64,69 @@ impl Config {
                 store_interval: store_candles.then_some(Interval::M1),
             },
             store_candles,
-            public_url: parse("PUBLIC_URL", "http://localhost:8080")?,
+            public_url,
         };
         if cfg.spot.backfill == 0 || cfg.spot.backfill > 1000 {
             bail!("BACKFILL_BARS must be between 1 and 1000");
         }
         Ok(cfg)
+    }
+
+    /// An absolute link into the app, e.g. `link("/?chart=binance:BTC-USDT")`.
+    pub fn link(&self, path_and_query: &str) -> String {
+        format!("{}{path_and_query}", self.public_url.origin().ascii_serialization())
+    }
+
+    /// True when `PUBLIC_URL` is a local address (`localhost`, a loopback IP
+    /// or a `.localhost` name), where browsers treat plain http as secure.
+    pub fn local(&self) -> bool {
+        is_local(&self.public_url)
+    }
+
+    /// Settings that work but probably are not what the operator wants.
+    pub fn warnings(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.public_url.scheme() == "http" && !self.local() {
+            out.push(format!(
+                "PUBLIC_URL={} is plain http on a non-local host. Browsers only allow \
+                 passkeys, push notifications and secure cookies on https (or localhost).",
+                self.public_url.origin().ascii_serialization()
+            ));
+        }
+        out
+    }
+}
+
+/// `PUBLIC_URL`: only a scheme, host and optional port. The app is always
+/// served from the root of that address.
+fn public_url() -> anyhow::Result<Url> {
+    check_public_url(parse("PUBLIC_URL", "http://localhost:8080")?)
+}
+
+fn check_public_url(url: Url) -> anyhow::Result<Url> {
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        bail!("PUBLIC_URL must start with https:// (or http:// for local use) and name a host");
+    }
+    if url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        bail!(
+            "PUBLIC_URL must be only the site address, like https://screeners.example.com, \
+             with no path or query"
+        );
+    }
+    Ok(url)
+}
+
+fn is_local(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(d)) => d == "localhost" || d.ends_with(".localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
     }
 }
 
@@ -113,4 +179,45 @@ where
     raw.parse::<T>()
         .map_err(|e| anyhow::anyhow!("{e}"))
         .with_context(|| format!("{name}={raw:?} is not valid"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(raw: &str) -> Url {
+        Url::parse(raw).unwrap_or_else(|e| panic!("{raw}: {e}"))
+    }
+
+    #[test]
+    fn public_url_is_only_an_address() {
+        for ok in ["https://screeners.example.com", "http://localhost:8088", "https://a.b:8443/"] {
+            assert!(check_public_url(url(ok)).is_ok(), "{ok}");
+        }
+        for bad in [
+            "https://screeners.example.com/app",
+            "https://screeners.example.com/?x=1",
+            "https://user@screeners.example.com",
+            "ftp://screeners.example.com",
+        ] {
+            assert!(check_public_url(url(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn local_addresses() {
+        for local in [
+            "http://localhost:8080",
+            "http://127.0.0.1",
+            "http://[::1]:5173",
+            "http://app.localhost",
+        ] {
+            assert!(is_local(&url(local)), "{local}");
+        }
+        for remote in
+            ["http://192.168.1.5", "https://screeners.example.com", "http://localhost.example.com"]
+        {
+            assert!(!is_local(&url(remote)), "{remote}");
+        }
+    }
 }

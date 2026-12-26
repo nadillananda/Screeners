@@ -37,6 +37,10 @@ const CANDLE_BUFFER: usize = 20_000;
 async fn main() -> anyhow::Result<()> {
     let cfg = Config::from_env().context("reading configuration")?;
     telemetry::init(cfg.log_json);
+    for warning in cfg.warnings() {
+        tracing::warn!("{warning}");
+    }
+    tracing::info!(public_url = %cfg.link(""), "public address");
 
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
@@ -85,7 +89,8 @@ async fn main() -> anyhow::Result<()> {
             let auth =
                 Auth::new(&cfg.public_url).context("setting up passkeys (check PUBLIC_URL)")?;
             tokio::spawn(sweep_sessions(store.clone()));
-            (Some(Arc::new(auth)), Some(Alerts::spawn(store.clone(), snapshots.clone())))
+            let alerts = Alerts::spawn(store.clone(), snapshots.clone(), cfg.link(""));
+            (Some(Arc::new(auth)), Some(alerts))
         }
         None => (None, None),
     };

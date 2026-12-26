@@ -154,5 +154,8 @@ Bug reports, ideas and pull requests are welcome. Start with
 
 ## License
 
-[MIT](LICENSE). Not financial advice. Third-party licenses are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[Mozilla Public License 2.0](LICENSE). You can use Screeners in any
+project, open or closed. If you change its files and share the result, those
+files stay under MPL-2.0 and their source has to be available. Versions
+before 2026-12-26 were MIT and stay MIT. Not financial advice. Third-party
+licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

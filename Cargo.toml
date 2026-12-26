@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "MPL-2.0"
 repository = "https://github.com/nadillananda/Screeners"
 rust-version = "1.89"
 publish = false
@@ -19,10 +19,10 @@ screeners-store = { path = "crates/store" }
 anyhow = "1"
 axum = { version = "0.8", features = ["ws", "macros"] }
 axum-extra = { version = "0.12", features = ["cookie"] }
-base64 = "0.22"
-getrandom = "0.3"
-hmac = "0.12"
-sha2 = "0.10"
+base64 = "0.23"
+getrandom = "0.4"
+hmac = "0.13"
+sha2 = "0.11"
 fastrand = "2"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }

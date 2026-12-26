@@ -76,7 +76,8 @@ pub async fn rate_limit(
 }
 
 /// Browsers always send `Origin` on WebSocket upgrades and on cross-site
-/// writes. Requests without it come from non-browser clients.
+/// writes. Requests without it come from non-browser clients. `allowed` is
+/// `Config::trusted_origins`: the configured origins plus `PUBLIC_URL`.
 pub fn origin_allowed(headers: &HeaderMap, allowed: &[String]) -> bool {
     let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
         return true;
@@ -107,7 +108,7 @@ pub async fn same_origin_writes(
             .iter()
             .filter_map(|v| v.to_str().ok())
             .any(|c| c.contains(crate::auth::SESSION_COOKIE));
-        if !origin_allowed(headers, &state.cfg.allowed_origins) || (has_session && !has_origin) {
+        if !origin_allowed(headers, &state.cfg.trusted_origins) || (has_session && !has_origin) {
             return ApiError::Forbidden.into_response();
         }
     }
