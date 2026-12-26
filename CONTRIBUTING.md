@@ -21,6 +21,15 @@ are always marked `Secure`; Chrome, Edge and Firefox accept that on
 localhost, but older Safari releases drop the cookie there, so use one of
 the others when testing sign-in locally.
 
+To try email sign-in locally, start Mailpit with the stack and read the
+messages at <http://localhost:8025>:
+
+```bash
+SMTP_URL=smtp://mailpit:1025 docker compose --profile mail up -d
+```
+
+Web Push also works on localhost in Chrome, Edge and Firefox.
+
 ## Before you open a PR
 
 ```bash

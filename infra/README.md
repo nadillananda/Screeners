@@ -20,8 +20,12 @@ front, the Rust server, and PostgreSQL with TimescaleDB.
      means users have to make new passkeys.
    - Web Push needs it to be https, and uses it as the contact address for
      push services unless `VAPID_SUBJECT` is set.
-   - Links in webhook payloads point there, and API writes and `/ws` are
-     accepted from that origin.
+   - Sign-in emails and webhook payloads link there, and API writes and
+     `/ws` are accepted from that origin.
+
+   Email sign-in is optional. To turn it on, add `SMTP_URL` (for example
+   `smtps://user:password@smtp.example.com:465`) and, if you like,
+   `EMAIL_FROM`.
 
    If TLS ends somewhere in front of Caddy (a load balancer or a tunnel),
    also set `SITE_ADDRESS=:8080` so Caddy keeps serving plain HTTP.

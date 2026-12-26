@@ -40,8 +40,11 @@ tokens are stored as SHA-256 hashes, and every state-changing request must
 come from the site's own origin. Alert webhooks and Web Push requests only
 reach public https addresses, checked after DNS resolution and pinned for
 the request. Push messages are encrypted for each browser, and a browser's
-push subscription ends with its sign-in session. See
+push subscription ends with its sign-in session. Email sign-in links and
+codes are single use, short lived, hashed at rest and rate limited, and the
+reply never says whether an address has an account. See
 [ADR 0010](docs/adr/0010-passkey-accounts.md),
 [ADR 0011](docs/adr/0011-alerts-and-webhooks.md) and
-[ADR 0015](docs/adr/0015-web-push.md). Reports about bypassing
+[ADR 0015](docs/adr/0015-web-push.md) and
+[ADR 0017](docs/adr/0017-email-sign-in.md). Reports about bypassing
 any of these are especially welcome.

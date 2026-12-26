@@ -246,8 +246,10 @@ signed in (ADR 0008, ADR 0010).
 
 ### F8. Accounts (P1)
 
-Status: shipped with passkeys only (ADR 0010). The email fallback is not
-built: it would need outbound email, and synced passkeys cover most people.
+Status: shipped. Passkeys (ADR 0010), with email sign-in as a fallback
+(ADR 0017): a signed-in user can add a confirmed address, then sign in with
+a one-time link or code when their passkeys are not at hand. New accounts
+still start with a passkey. Email is off unless the server has `SMTP_URL`.
 
 - Sign in with a passkey (WebAuthn). Email magic link as a fallback.
 - No passwords stored. The app works fully without an account.
@@ -398,6 +400,9 @@ Details, crate boundaries and the folder layout are in
 | POST | `/api/v1/auth/register/start`, `/finish` | Create an account with a passkey |
 | POST | `/api/v1/auth/login/start`, `/finish` | Sign in with a passkey |
 | POST | `/api/v1/auth/logout` | End this session |
+| GET | `/api/v1/auth/methods` | Which sign-in methods this server offers |
+| POST | `/api/v1/auth/email/start`, `/finish` | Email a sign-in link, then sign in with its token or code |
+| POST, DELETE | `/api/v1/me/email`, `POST /api/v1/me/email/verify` | Add an address for email sign-in (after its code comes back), or remove it |
 | GET, PATCH, DELETE | `/api/v1/me` | The account: read, rename, delete with all its data |
 | POST | `/api/v1/me/sign-out-everywhere` | End every session |
 | POST, DELETE | `/api/v1/me/passkeys/start`, `/finish`, `/{id}` | Add or remove a passkey (never the last one) |
@@ -457,8 +462,13 @@ TypeScript types are generated from it with `ts-rs`.
 - **Webhooks**: https only, every resolved address must be public, the
   connection is pinned to the checked address, no redirects, short
   timeouts, signed with a per-alert secret (ADR 0011).
+- **Email sign-in**: one-time links and codes, 15 minutes, hashed at rest,
+  five wrong codes per token, three emails per address per 15 minutes, the
+  same answer whether or not an address has an account, links built from
+  `PUBLIC_URL` only (ADR 0017).
 - **Data**: we store no exchange keys and no payment data. User records hold a
-  display name and passkey public keys. No email.
+  display name, passkey public keys and, only if the user adds one, a
+  confirmed email address used for signing in.
 - **Supply chain**: `cargo deny` (licenses, advisories, duplicate crates),
   `pnpm audit`, Dependabot (Cargo, npm, Docker and GitHub Actions), CodeQL,
   lockfiles committed.
@@ -504,7 +514,7 @@ Backups: daily `pg_dump` in the reference deployment, documented in
 | M3 Persistence | Postgres, saved screens, share links, columns (F3, F5), candle storage | Done |
 | M4 Accounts and chart | Chart (F6), watchlists (F7), passkeys and sync (F8), alerts (F9) | Done: passkey, sync and alert flows tested end to end in a browser |
 | M5 1.0 | More exchanges (OKX, Kraken and Coinbase pass the live check, Bybit needs a non-US runner), multi-timeframe, hardening | Live check green for each exchange, load test at 5,000 clients, docs complete |
-| Later | Email sign-in fallback, merged multi-exchange rows, WASM previews | |
+| Later | Merged multi-exchange rows, WASM previews | |
 
 ## 16. How we measure success
 

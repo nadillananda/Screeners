@@ -1,9 +1,9 @@
 -- Email sign-in: an address the user has proven they own, and one-time
 -- links and codes sent to it.
 
-ALTER TABLE users ADD COLUMN email text CHECK (email IS NULL OR char_length(email) <= 254);
+-- users.email (unique, unused until now) comes from 0001. It is only set
+-- once the address is confirmed.
 ALTER TABLE users ADD COLUMN email_verified_at timestamptz;
-CREATE UNIQUE INDEX users_email_idx ON users (email) WHERE email IS NOT NULL;
 
 CREATE TABLE email_tokens (
     -- SHA-256 of the token in the link; the token itself is never stored.

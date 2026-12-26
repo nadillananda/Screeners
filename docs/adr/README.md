@@ -18,10 +18,11 @@ write a new record that replaces the old one and link the two.
 | [0007](0007-chart-library-and-drawing-layer.md) | Chart library and our own drawing layer | Accepted |
 | [0008](0008-browser-storage-until-accounts.md) | Watchlist, drawings and chart settings in the browser | Extended by 0010 |
 | [0009](0009-multi-exchange-feeds.md) | One feed design for every exchange | Accepted; Coinbase added by 0014 |
-| [0010](0010-passkey-accounts.md) | Passkey accounts and cookie sessions | Accepted; license note replaced by 0013, session lifetime by 0015 |
+| [0010](0010-passkey-accounts.md) | Passkey accounts and cookie sessions | Accepted; license note replaced by 0013, session lifetime by 0015, email fallback added by 0017 |
 | [0011](0011-alerts-and-webhooks.md) | Alerts evaluated on the server, with signed webhooks | Accepted; Web Push added by 0015 |
 | [0012](0012-candle-storage.md) | Store closed candles and serve charts from them as a fallback | Accepted |
 | [0013](0013-mpl-license.md) | License the project under MPL-2.0 | Accepted |
 | [0014](0014-coinbase-candles-from-trades.md) | Coinbase candles built from trades | Accepted |
 | [0015](0015-web-push.md) | Web Push for alerts, tied to sign-in sessions | Accepted |
 | [0016](0016-several-candle-feeds.md) | Several candle feeds per connection | Accepted |
+| [0017](0017-email-sign-in.md) | Email sign-in as a fallback to passkeys | Accepted |

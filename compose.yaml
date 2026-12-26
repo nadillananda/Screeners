@@ -50,6 +50,10 @@ services:
       TRACK_TOP_N: ${TRACK_TOP_N:-200}
       CANDLE_INTERVAL: ${CANDLE_INTERVAL:-1h}
       STORE_CANDLES: ${STORE_CANDLES:-true}
+      # Email sign-in stays off until SMTP_URL is set. For local testing:
+      # SMTP_URL=smtp://mailpit:1025 docker compose --profile mail up
+      SMTP_URL: ${SMTP_URL:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
       BINANCE_REST_URL: ${BINANCE_REST_URL:-https://data-api.binance.vision}
       BINANCE_WS_URL: ${BINANCE_WS_URL:-wss://data-stream.binance.vision}
     depends_on:
@@ -78,6 +82,18 @@ services:
       - /tmp
     depends_on:
       - server
+
+  # Catches outgoing email in development; read it at http://localhost:8025.
+  # Start with: SMTP_URL=smtp://mailpit:1025 docker compose --profile mail up
+  mailpit:
+    <<: *hardened
+    profiles: ["mail"]
+    image: axllent/mailpit:v1.35
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:8025:8025"
 
   # Not used by the server yet. Planned for rate-limit counters and fan-out
   # between server nodes once there is more than one. Sessions live in

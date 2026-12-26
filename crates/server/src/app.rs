@@ -93,6 +93,8 @@ pub fn router(state: AppState) -> Router {
         .route("/candles", get(candles::list))
         .route("/screens", post(screens::create))
         .route("/screens/{slug}", get(screens::get))
+        // Read on every page load, so it is kept out of the sign-in limit.
+        .route("/auth/methods", get(email::methods))
         .nest("/auth", auth_routes(&state))
         .route("/me", get(me::get).patch(me::rename).delete(me::delete))
         .route("/me/sign-out-everywhere", post(me::sign_out_everywhere))
@@ -162,7 +164,6 @@ fn auth_routes(state: &AppState) -> Router<AppState> {
         .route("/login/start", post(auth::login_start))
         .route("/login/finish", post(auth::login_finish))
         .route("/logout", post(auth::logout))
-        .route("/methods", get(email::methods))
         .route("/email/start", post(email::start))
         .route("/email/finish", post(email::finish))
         .layer(middleware::from_fn_with_state(state.clone(), net::auth_rate_limit))

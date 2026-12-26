@@ -98,8 +98,9 @@ async function request<T>(
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!res.ok) throw new ApiError(await errorMessage(res), res.status)
-  if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  // 202 and 204 replies carry no body.
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 async function errorMessage(res: Response): Promise<string> {
