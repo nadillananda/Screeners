@@ -59,8 +59,11 @@ impl TradeBars {
     fn watch(&mut self, product: &str, interval: Interval, now: i64) {
         let open_time = interval.bucket_start(now);
         let bar = match self.seeds.get(&(product.to_string(), interval)) {
-            Some((candle, asked)) if candle.open_time == open_time && now - asked < SEED_TTL_MS => {
-                Bar::Known { open_time, candle: Some(*candle) }
+            // REST answered during this bar, just before the subscription:
+            // start from its candle, or from nothing when it had none for
+            // this bar yet (Coinbase's newest REST candle can lag a minute).
+            Some((candle, asked)) if *asked >= open_time && now - asked < SEED_TTL_MS => {
+                Bar::Known { open_time, candle: (candle.open_time == open_time).then_some(*candle) }
             }
             _ => Bar::Waiting { open_time, trades: Vec::new() },
         };
@@ -330,6 +333,20 @@ mod tests {
         b.watch("SOL-USD", Interval::H1, T0 + MIN + 30_000);
         let out = b.trade("SOL-USD", trade(T0 + 3 * MIN, 1.6, 1.0));
         assert_eq!(out, vec![(Interval::H1, candle(T0, 1.0, 2.0, 0.5, 1.6, 8.0))]);
+    }
+
+    #[test]
+    fn a_seed_without_the_current_bar_still_starts_it() {
+        let mut b = TradeBars::default();
+        // Asked during the 10:05 minute, but REST only had 10:04.
+        let prev = candle(T0 + 4 * MIN, 5.0, 5.0, 5.0, 5.0, 1.0);
+        assert_eq!(
+            b.seed("BTC-USD", Interval::M1, prev, T0 + 5 * MIN + 2_000, T0 + 5 * MIN + 2_100),
+            None
+        );
+        b.watch("BTC-USD", Interval::M1, T0 + 5 * MIN + 2_500);
+        let out = b.trade("BTC-USD", trade(T0 + 5 * MIN + 3_000, 6.0, 2.0));
+        assert_eq!(out, vec![(Interval::M1, candle(T0 + 5 * MIN, 6.0, 6.0, 6.0, 6.0, 2.0))]);
     }
 
     #[test]
