@@ -1,7 +1,7 @@
 //! Checks exchange adapters against the real exchanges.
 //!
 //! ```sh
-//! cargo run -p screeners-feeds --example live_check -- binance okx bybit kraken
+//! cargo run -p screeners-feeds --example live_check -- binance okx bybit kraken coinbase
 //! ```
 //!
 //! For each exchange it runs the real feed for a short while (pairs,
@@ -63,6 +63,13 @@ async fn main() {
     if broken {
         std::process::exit(1);
     }
+}
+
+fn unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or_default()
 }
 
 /// Network-level failures and regional refusals are not adapter bugs.
@@ -154,6 +161,14 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
     let hub = KlineHub::spawn(venue.kline_protocol(), 4);
     match hub.watch(&pair.native, Interval::M1).await {
         Some(mut watch) => {
+            // Like the chart service: the newest REST page seeds exchanges
+            // whose live bars are built from trades.
+            let asked_at = unix_ms();
+            if let Ok(recent) = venue.candles(&pair.native, Interval::M1, 5, None).await
+                && let Some(last) = recent.last()
+            {
+                hub.seed(&pair.native, Interval::M1, *last, asked_at);
+            }
             let got = timeout(Duration::from_secs(30), async {
                 loop {
                     match watch.events.recv().await {

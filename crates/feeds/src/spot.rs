@@ -173,10 +173,11 @@ impl<A: SpotApi> Follow<A> {
             tracing::warn!(pair = %self.pair_id, "no room for another candle stream");
             return;
         };
-        if self.load_history().await.is_err() {
-            return;
-        }
         let mut closer = Closer::default();
+        match self.load_history().await {
+            Ok(open) => closer.prime(open),
+            Err(_) => return,
+        }
         loop {
             match watch.events.recv().await {
                 Ok(HubEvent::Candle { candle, closed }) => {
@@ -192,11 +193,10 @@ impl<A: SpotApi> Follow<A> {
                         }
                     }
                 }
-                Ok(HubEvent::Reconnected) => {
-                    if self.load_history().await.is_err() {
-                        return;
-                    }
-                }
+                Ok(HubEvent::Reconnected) => match self.load_history().await {
+                    Ok(open) => closer.prime(open),
+                    Err(_) => return,
+                },
                 // A burst outran us; the next update carries the same bar.
                 Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => return,
@@ -204,10 +204,12 @@ impl<A: SpotApi> Follow<A> {
         }
     }
 
-    /// Sends closed history and the open bar. `Err` only when the engine is gone.
-    async fn load_history(&self) -> Result<(), FeedError> {
-        let Some(limit) = self.backfill else { return Ok(()) };
-        let Ok(_permit) = self.permits.acquire().await else { return Ok(()) };
+    /// Sends closed history and the open bar, and returns the open bar.
+    /// `Err` only when the engine is gone.
+    async fn load_history(&self) -> Result<Option<Candle>, FeedError> {
+        let Some(limit) = self.backfill else { return Ok(None) };
+        let Ok(_permit) = self.permits.acquire().await else { return Ok(None) };
+        let asked_at = now_ms();
         match self.api.candles(&self.native, self.interval, limit, None).await {
             Ok(candles) => {
                 let (closed, open) = split_open(candles, self.interval, now_ms());
@@ -227,13 +229,15 @@ impl<A: SpotApi> Follow<A> {
                             closed: false,
                         })
                         .await?;
+                    self.hub.seed(&self.native, self.interval, candle, asked_at);
                 }
+                Ok(open)
             }
             Err(err) => {
                 tracing::warn!(pair = %self.pair_id, err = %ErrorChain(&err), "history load failed");
+                Ok(None)
             }
         }
-        Ok(())
     }
 }
 
@@ -259,6 +263,16 @@ pub(crate) struct Closer {
 }
 
 impl Closer {
+    /// Starts from the open bar that history ended with, so it is closed
+    /// when the next bar starts even if no live update for it came first.
+    pub(crate) fn prime(&mut self, open: Option<Candle>) {
+        if let Some(open) = open
+            && self.last.is_none_or(|l| open.open_time > l.open_time)
+        {
+            self.last = Some(open);
+        }
+    }
+
     pub(crate) fn push(&mut self, candle: Candle, closed: bool) -> Vec<(Candle, bool)> {
         // A late update for an older bar would only confuse the engine.
         if self.last.is_some_and(|p| candle.open_time < p.open_time) {
@@ -358,6 +372,16 @@ mod tests {
         // The exchange closes bar 2 itself; no duplicate when bar 3 starts.
         assert_eq!(c.push(bar(2), true), vec![(bar(2), true)]);
         assert_eq!(c.push(bar(3), false), vec![(bar(3), false)]);
+    }
+
+    #[test]
+    fn primed_closer_closes_the_history_bar() {
+        let mut c = Closer::default();
+        c.prime(Some(bar(1)));
+        assert_eq!(c.push(bar(2), false), vec![(bar(1), true), (bar(2), false)]);
+        // Priming with an older bar than one already seen changes nothing.
+        c.prime(Some(bar(1)));
+        assert_eq!(c.push(bar(2), false), vec![(bar(2), false)]);
     }
 
     #[test]

@@ -17,6 +17,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 mod backoff;
 pub mod binance;
 pub mod bybit;
+pub mod coinbase;
 pub mod hub;
 pub mod kraken;
 pub mod okx;

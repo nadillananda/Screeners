@@ -116,6 +116,16 @@ impl Interval {
             Self::W1 => 10_080 * MIN,
         }
     }
+
+    /// Open time of the bar that contains `t_ms`. Bars line up with the Unix
+    /// epoch, except weeks, which start on Monday 00:00 UTC like on most
+    /// exchanges (the epoch was a Thursday).
+    pub fn bucket_start(self, t_ms: i64) -> i64 {
+        const MONDAY: i64 = 4 * 86_400_000;
+        let len = self.millis();
+        let offset = if self == Self::W1 { MONDAY } else { 0 };
+        (t_ms - offset).div_euclid(len) * len + offset
+    }
 }
 
 impl std::str::FromStr for Interval {
@@ -219,6 +229,19 @@ mod tests {
         {
             assert_eq!(iv.as_str().parse::<Interval>(), Ok(iv));
         }
+    }
+
+    #[test]
+    fn buckets_line_up_with_exchange_bars() {
+        // Saturday 2026-12-26 12:00 UTC.
+        let t = 1_798_286_400_000;
+        assert_eq!(Interval::H4.bucket_start(t), t);
+        assert_eq!(Interval::H4.bucket_start(t + 1), t);
+        assert_eq!(Interval::D1.bucket_start(t), t - 12 * 3_600_000);
+        // The week started on Monday 2026-12-21 00:00 UTC.
+        assert_eq!(Interval::W1.bucket_start(t), 1_797_811_200_000);
+        assert_eq!(Interval::W1.bucket_start(1_797_811_200_000), 1_797_811_200_000);
+        assert_eq!(Interval::W1.bucket_start(1_797_811_199_999), 1_797_811_200_000 - 604_800_000);
     }
 
     #[test]
