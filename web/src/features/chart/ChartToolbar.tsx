@@ -15,6 +15,10 @@ interface Props {
   onTogglePanel: () => void
   panelOpen: boolean
   onIntervalChange: (interval: Interval) => void
+  onReplay: () => void
+  replayOn: boolean
+  onSettings: () => void
+  onShortcuts: () => void
 }
 
 const SCALES: { value: ScaleMode; label: string; title: string }[] = [
@@ -25,12 +29,19 @@ const SCALES: { value: ScaleMode; label: string; title: string }[] = [
     title: 'Logarithmic scale: equal moves in percent take equal space',
   },
   { value: 'percent', label: '%', title: 'Show change in percent from the first visible bar' },
+  {
+    value: 'indexed',
+    label: '100',
+    title: 'Indexed to 100: the first visible bar is 100, so moves read as points from there',
+  },
 ]
 
 export function ChartToolbar(p: Props) {
   const interval = useChartStore((s) => s.interval)
   const chartType = useChartStore((s) => s.chartType)
   const scaleMode = useChartStore((s) => s.scaleMode)
+  const invertScale = useChartStore((s) => s.invertScale)
+  const toggleInvert = useChartStore((s) => s.toggleInvert)
   const canUndo = useChartStore((s) => s.past.length > 0)
   const canRedo = useChartStore((s) => s.future.length > 0)
   const setChartType = useChartStore((s) => s.setChartType)
@@ -106,6 +117,28 @@ export function ChartToolbar(p: Props) {
         ))}
       </div>
 
+      <button
+        type="button"
+        className={`${ui.iconButton} ${styles.hideSmall}`}
+        aria-label="Flip the price scale"
+        title="Flip the price scale upside down"
+        aria-pressed={invertScale}
+        onClick={toggleInvert}
+      >
+        {icons.flip}
+      </button>
+
+      <button
+        type="button"
+        className={ui.button}
+        aria-pressed={p.replayOn}
+        title="Replay: pick a bar, then play the chart forward from there"
+        onClick={p.onReplay}
+      >
+        {icons.replay}
+        <span className={styles.hideSmall}>Replay</span>
+      </button>
+
       <span className={styles.spacer} />
 
       <button
@@ -127,6 +160,24 @@ export function ChartToolbar(p: Props) {
         onClick={redo}
       >
         {icons.redo}
+      </button>
+      <button
+        type="button"
+        className={ui.iconButton}
+        aria-label="Chart settings"
+        title="Chart settings"
+        onClick={p.onSettings}
+      >
+        {icons.settings}
+      </button>
+      <button
+        type="button"
+        className={`${ui.iconButton} ${styles.hideSmall}`}
+        aria-label="Keyboard shortcuts"
+        title="Keyboard shortcuts (?)"
+        onClick={p.onShortcuts}
+      >
+        {icons.keyboard}
       </button>
       <button
         type="button"

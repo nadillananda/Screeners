@@ -85,6 +85,8 @@ export interface ChartState extends Prefs {
   addDrawing: (d: Drawing) => void
   updateDrawing: (d: Drawing) => void
   removeDrawing: (id: string) => void
+  /** Copies a drawing a few bars to the right and selects the copy. */
+  cloneDrawing: (id: string, stepSeconds: number) => void
   clearDrawings: () => void
   /** Prefs from the account. Already checked by the caller. */
   applyPrefs: (prefs: Partial<Prefs>) => void
@@ -179,6 +181,18 @@ export const useChartStore = create<ChartState>()((set, get) => {
         get().drawings.filter((d) => d.id !== id),
         { selectedId: null },
       ),
+    cloneDrawing: (id, stepSeconds) => {
+      const d = get().drawings.find((x) => x.id === id)
+      if (!d) return
+      const copy: Drawing = {
+        ...d,
+        id: newId(),
+        locked: false,
+        hidden: false,
+        anchors: d.anchors.map((a) => ({ time: a.time + 5 * stepSeconds, price: a.price })),
+      }
+      commit([...get().drawings, copy], { selectedId: copy.id })
+    },
     clearDrawings: () => commit([], { selectedId: null }),
     applyPrefs: (prefs) => set(prefs),
     replaceDrawings: (pairId, drawings) => {
