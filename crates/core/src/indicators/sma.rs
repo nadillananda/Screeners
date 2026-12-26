@@ -26,7 +26,7 @@ impl Sma {
     }
 
     pub fn value(&self) -> Option<f64> {
-        (self.window.len() == self.period).then(|| self.sum / self.period as f64)
+        (self.window.len() == self.period).then_some(self.sum / self.period as f64)
     }
 }
 

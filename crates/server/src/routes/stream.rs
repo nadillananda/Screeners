@@ -46,7 +46,7 @@ pub async fn upgrade(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    if !origin_allowed(&headers, &state.cfg.allowed_origins) {
+    if !origin_allowed(&headers, &state.cfg.trusted_origins) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
     }
     let ip = client_ip(&headers, peer, state.cfg.trust_proxy);

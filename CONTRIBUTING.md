@@ -84,6 +84,13 @@ new wire format) need an Architecture Decision Record in `docs/adr/`. Open a
 draft PR with the record first so we can talk about it before code is
 written.
 
+## License
+
+Screeners is licensed under MPL-2.0 (ADR 0013). By opening a pull request
+you agree that your contribution is released under the same license. There
+is no need to add a license header to each file; the `LICENSE` file at the
+top of the repository covers them.
+
 ## Conduct
 
 Be kind and assume good intent. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

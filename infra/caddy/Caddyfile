@@ -1,6 +1,6 @@
-# SITE_ADDRESS defaults to plain HTTP on :8080 for local use.
-# Set it to a domain (e.g. screeners.example.com) and Caddy gets a TLS
-# certificate on its own. See infra/README.md.
+# SITE_ADDRESS is chosen by start.sh: the host of an https PUBLIC_URL (Caddy
+# then gets a TLS certificate on its own), or plain HTTP on :8080 for local
+# use. Setting SITE_ADDRESS yourself overrides both. See infra/README.md.
 {
 	admin off
 }

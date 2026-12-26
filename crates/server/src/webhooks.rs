@@ -11,7 +11,7 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use reqwest::Url;
 use sha2::Sha256;
 
@@ -180,5 +180,8 @@ mod tests {
         assert_eq!(a, sign("secret", "1700000000", b"{}"));
         assert_ne!(a, sign("other", "1700000000", b"{}"));
         assert_eq!(a.len(), 64);
+        // Known value (Python: hmac.new(b"secret", b"1700000000.{}", sha256)), so
+        // a crypto crate upgrade cannot change what receivers have to compute.
+        assert_eq!(a, "b8569b78799ff9e3cbff0fc2d63a33a2b57f3282abd07c37ae5e8e7d79a5f163");
     }
 }

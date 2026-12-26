@@ -10,13 +10,19 @@ front, the Rust server, and PostgreSQL with TimescaleDB.
 
    ```bash
    POSTGRES_PASSWORD=<long random letters and digits>
-   SITE_ADDRESS=screeners.example.com
    PUBLIC_URL=https://screeners.example.com
    ```
 
-   `PUBLIC_URL` must be the exact address people open. Passkeys are bound
-   to that host name, so changing the domain later means users have to make
-   new passkeys.
+   `PUBLIC_URL` is the one address setting. It must be the exact address
+   people open:
+   - Caddy serves that host and gets its TLS certificate.
+   - Passkeys are bound to that host name, so changing the domain later
+     means users have to make new passkeys.
+   - Links in webhook payloads point there, and API writes and `/ws` are
+     accepted from that origin.
+
+   If TLS ends somewhere in front of Caddy (a load balancer or a tunnel),
+   also set `SITE_ADDRESS=:8080` so Caddy keeps serving plain HTTP.
 
 3. Publish ports 80 and 443 for the `web` service instead of 8080. A
    `compose.override.yaml` keeps your change out of git:

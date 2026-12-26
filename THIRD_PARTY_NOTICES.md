@@ -1,10 +1,9 @@
 # Third-party notices
 
-Screeners is MIT licensed. It builds on the open-source work below, each
-under its own license. `cargo deny` checks every Rust dependency against an
-allow list of permissive licenses in CI, with one named exception for the
-MPL-2.0 passkey crates below; `pnpm-lock.yaml` pins the web
-dependencies.
+Screeners is licensed under MPL-2.0 (see [LICENSE](LICENSE)). It builds
+on the open-source work below, each under its own license. `cargo deny`
+checks every Rust dependency against an allow list of open-source licenses
+in CI; `pnpm-lock.yaml` pins the web dependencies.
 
 ## Notable dependencies
 
@@ -19,7 +18,7 @@ dependencies.
 | [sqlx](https://github.com/launchbadge/sqlx) | PostgreSQL access | MIT or Apache-2.0 |
 | [tokio-tungstenite](https://github.com/snapview/tokio-tungstenite) | Exchange WebSocket client | MIT |
 | [ts-rs](https://github.com/Aleph-Alpha/ts-rs) | TypeScript types from Rust | MIT |
-| [webauthn-rs](https://github.com/kanidm/webauthn-rs) | Passkey sign-up and sign-in | MPL-2.0. File-level copyleft: used unmodified, its source is on crates.io, and it does not change the license of Screeners' own code. |
+| [webauthn-rs](https://github.com/kanidm/webauthn-rs) | Passkey sign-up and sign-in | MPL-2.0, the same license as Screeners. Used unmodified; its source is on crates.io. |
 | [Caddy](https://caddyserver.com) | Reverse proxy and TLS (Docker image) | Apache-2.0 |
 | [TimescaleDB](https://github.com/timescale/timescaledb) | Candle storage (Docker image) | Apache-2.0 core; compression and retention policies use the Timescale License |
 
@@ -28,7 +27,7 @@ dependencies.
 | Asset | Source | License |
 |---|---|---|
 | Wordmark letterforms in the Screeners logo | [Space Grotesk](https://github.com/floriankarsten/space-grotesk) Bold, converted to outlines by `scripts/brand/build_logo.py` | SIL Open Font License 1.1 |
-| Logo mark and icons | Drawn for this project | MIT, as part of this repository |
+| Logo mark and icons | Drawn for this project | MPL-2.0, as part of this repository |
 
 The font file itself is not distributed with Screeners; only the outlined
 letter shapes are.

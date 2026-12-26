@@ -42,7 +42,8 @@ services:
       TRUST_PROXY: "true"
       LOG_FORMAT: json
       RUST_LOG: ${RUST_LOG:-info}
-      # Passkeys are bound to this address; set it to the URL people open.
+      # The address people open. Passkeys, webhook links and the origin
+      # check all use it. Set it to your https URL in production.
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${WEB_PORT:-8080}}
       EXCHANGES: ${EXCHANGES:-binance}
       QUOTE_ASSETS: ${QUOTE_ASSETS:-USDT,USDC,USD}
@@ -64,7 +65,10 @@ services:
     cap_add:
       - NET_BIND_SERVICE
     environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
+      # An https PUBLIC_URL makes Caddy serve that host with automatic HTTPS;
+      # otherwise it serves plain HTTP on :8080. SITE_ADDRESS overrides both.
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${WEB_PORT:-8080}}
+      SITE_ADDRESS: ${SITE_ADDRESS:-}
     ports:
       - "${WEB_PORT:-8080}:8080"
     volumes:

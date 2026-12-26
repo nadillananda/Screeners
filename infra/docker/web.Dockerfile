@@ -14,5 +14,8 @@ RUN pnpm build
 # Caddy serves the static app and proxies /api and /ws to the server.
 FROM caddy:2-alpine
 COPY infra/caddy/Caddyfile /etc/caddy/Caddyfile
+COPY --chmod=755 infra/caddy/start.sh /usr/local/bin/start-site
 COPY --from=build /web/dist /srv
 EXPOSE 8080
+# Serves PUBLIC_URL's host with HTTPS, or :8080 locally (see start.sh).
+CMD ["/usr/local/bin/start-site"]
