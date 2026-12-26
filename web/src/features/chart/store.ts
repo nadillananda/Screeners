@@ -10,7 +10,7 @@ import {
   PALETTE,
   type Params,
 } from './indicators/registry'
-import type { ChartType, ScaleMode } from './types'
+import { type ChartSettings, type ChartType, DEFAULT_SETTINGS, type ScaleMode } from './types'
 
 const PREFS_KEY = 'screeners.chart.prefs'
 const drawingsKey = (pairId: string) => `screeners.drawings.${pairId}`
@@ -20,15 +20,19 @@ export interface Prefs {
   interval: Interval
   chartType: ChartType
   scaleMode: ScaleMode
+  /** Price scale upside down. */
+  invertScale: boolean
   indicators: IndicatorInstance[]
   magnet: boolean
   style: { color: string; width: number }
+  settings: ChartSettings
 }
 
 const DEFAULT_PREFS: Prefs = {
   interval: '1h',
   chartType: 'candles',
   scaleMode: 'normal',
+  invertScale: false,
   indicators: [
     { id: 'vol', kind: 'volume', params: {}, color: PALETTE[0] as string, visible: true },
     {
@@ -48,6 +52,7 @@ const DEFAULT_PREFS: Prefs = {
   ],
   magnet: false,
   style: { color: DRAWING_COLORS[0] as string, width: 2 },
+  settings: DEFAULT_SETTINGS,
 }
 
 export interface ChartState extends Prefs {
@@ -64,6 +69,8 @@ export interface ChartState extends Prefs {
   setInterval: (interval: Interval) => void
   setChartType: (type: ChartType) => void
   setScaleMode: (mode: ScaleMode) => void
+  toggleInvert: () => void
+  setSettings: (patch: Partial<ChartSettings>) => void
   addIndicator: (kind: IndicatorKind) => void
   updateIndicator: (
     id: string,
@@ -101,6 +108,7 @@ export const useChartStore = create<ChartState>()((set, get) => {
   return {
     ...DEFAULT_PREFS,
     ...load<Partial<Prefs>>(PREFS_KEY, {}),
+    settings: { ...DEFAULT_SETTINGS, ...load<Partial<Prefs>>(PREFS_KEY, {}).settings },
     pairId: null,
     tool: 'cursor',
     hidden: false,
@@ -124,6 +132,8 @@ export const useChartStore = create<ChartState>()((set, get) => {
     setInterval: (interval) => set({ interval }),
     setChartType: (chartType) => set({ chartType }),
     setScaleMode: (scaleMode) => set({ scaleMode }),
+    toggleInvert: () => set((s) => ({ invertScale: !s.invertScale })),
+    setSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
     addIndicator: (kind) =>
       set((s) => {
         const used = new Set(s.indicators.map((i) => i.color))
@@ -201,9 +211,11 @@ export function prefsOf(s: ChartState): Prefs {
     interval: s.interval,
     chartType: s.chartType,
     scaleMode: s.scaleMode,
+    invertScale: s.invertScale,
     indicators: s.indicators,
     magnet: s.magnet,
     style: s.style,
+    settings: s.settings,
   }
 }
 
@@ -212,9 +224,11 @@ export function prefsChanged(s: ChartState, prev: ChartState): boolean {
     s.interval !== prev.interval ||
     s.chartType !== prev.chartType ||
     s.scaleMode !== prev.scaleMode ||
+    s.invertScale !== prev.invertScale ||
     s.indicators !== prev.indicators ||
     s.magnet !== prev.magnet ||
-    s.style !== prev.style
+    s.style !== prev.style ||
+    s.settings !== prev.settings
   )
 }
 

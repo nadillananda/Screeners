@@ -3,7 +3,19 @@
  * paint the drawing and to hit-test the pointer, so what you see is exactly
  * what you can grab.
  */
-import { type Anchor, channelOffset, type Drawing, FIB_LEVELS, fibPrice, riskReward } from './model'
+import type { Bar } from '../types'
+import {
+  type Anchor,
+  anchoredVwap,
+  channelOffset,
+  type Drawing,
+  FIB_EXT_LEVELS,
+  FIB_LEVELS,
+  fibExtPrice,
+  fibPrice,
+  linearFit,
+  riskReward,
+} from './model'
 
 export interface Pt {
   x: number
@@ -50,6 +62,7 @@ export interface Shape {
   /** Body hit areas for selecting and moving the whole drawing. */
   hitLines: [Pt, Pt][]
   hitBoxes: Box[]
+  hitPolys: Pt[][]
 }
 
 export interface ShapeContext {
@@ -60,13 +73,31 @@ export interface ShapeContext {
   barsBetween(a: number, b: number): number
   formatSpan(seconds: number): string
   colors: { text: string; up: string; down: string; labelBg: string }
+  /** The bars on the chart, oldest first. */
+  bars: readonly Bar[]
+  /** Bar time to the chart's bar index (fractional between bars) and back. */
+  logical(time: number): number
+  timeAt(logical: number): number
 }
 
 const HANDLE_HIT = 7
 const LINE_HIT = 6
 
 function empty(): Shape {
-  return { lines: [], boxes: [], labels: [], handles: [], hitLines: [], hitBoxes: [] }
+  return { lines: [], boxes: [], labels: [], handles: [], hitLines: [], hitBoxes: [], hitPolys: [] }
+}
+
+/** Even-odd rule: is `p` inside the polygon? */
+export function inPolygon(p: Pt, poly: readonly Pt[]): boolean {
+  let inside = false
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i] as Pt
+    const b = poly[j] as Pt
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) {
+      inside = !inside
+    }
+  }
+  return inside
 }
 
 /** Point where the ray from `a` through `b` leaves the box [0,w] x [0,h]. */
@@ -121,6 +152,7 @@ export function hitShape(shape: Shape, p: Pt): { handle: number | null } | null 
   if (h >= 0) return { handle: h }
   if (shape.hitLines.some(([a, b]) => distToSegment(p, a, b) <= LINE_HIT)) return { handle: null }
   if (shape.hitBoxes.some((b) => inBox(p, b))) return { handle: null }
+  if (shape.hitPolys.some((poly) => inPolygon(p, poly))) return { handle: null }
   return null
 }
 
@@ -200,6 +232,132 @@ export function buildShape(d: Drawing, ctx: ShapeContext): Shape {
       break
     }
 
+    case 'arrow': {
+      if (!b) break
+      line(a, b)
+      s.hitLines.push([a, b])
+      const angle = Math.atan2(b.y - a.y, b.x - a.x)
+      const size = 10 + d.width * 2
+      for (const turn of [Math.PI * 0.85, -Math.PI * 0.85]) {
+        line(b, { x: b.x + size * Math.cos(angle + turn), y: b.y + size * Math.sin(angle + turn) })
+      }
+      break
+    }
+
+    case 'cross': {
+      const h: [Pt, Pt] = [
+        { x: 0, y: a.y },
+        { x: ctx.width, y: a.y },
+      ]
+      const v: [Pt, Pt] = [
+        { x: a.x, y: 0 },
+        { x: a.x, y: ctx.height },
+      ]
+      line(...h)
+      line(...v)
+      s.hitLines.push(h, v)
+      s.labels.push(
+        label(
+          ctx.width - 6,
+          a.y - 4,
+          ctx.formatPrice(d.anchors[0]?.price ?? 0),
+          d.color,
+          'right',
+          'bottom',
+        ),
+      )
+      break
+    }
+
+    case 'regression': {
+      if (!b) break
+      const [p0, p1] = d.anchors as [Anchor, Anchor]
+      const t0 = Math.min(p0.time, p1.time)
+      const t1 = Math.max(p0.time, p1.time)
+      const fit = linearFit(
+        ctx.bars
+          .filter((bar) => bar.time >= t0 && bar.time <= t1)
+          .map((bar) => ({ x: ctx.logical(bar.time), y: bar.close })),
+      )
+      if (!fit) {
+        line(a, b, { dash: [4, 4] })
+        s.hitLines.push([a, b])
+        break
+      }
+      const at = (t: number, off: number) =>
+        ctx.toPt({ time: t, price: fit.intercept + fit.slope * ctx.logical(t) + off })
+      const band = 2 * fit.stdev
+      const c0 = at(t0, 0)
+      const c1 = at(t1, 0)
+      const u0 = at(t0, band)
+      const u1 = at(t1, band)
+      const l0 = at(t0, -band)
+      const l1 = at(t1, -band)
+      line(c0, c1, { dash: [6, 4] })
+      line(u0, u1)
+      line(l0, l1)
+      s.boxes.push({ x: 0, y: 0, w: 0, h: 0, fill: d.color, alpha: 0.08, poly: [u0, u1, l1, l0] })
+      s.hitLines.push([c0, c1], [u0, u1], [l0, l1])
+      s.hitPolys.push([u0, u1, l1, l0])
+      s.handles = p0.time <= p1.time ? [c0, c1] : [c1, c0]
+      break
+    }
+
+    case 'pitchfork': {
+      if (!b) break
+      if (!c) {
+        line(a, b, { dash: [4, 4], width: 1 })
+        break
+      }
+      const m = mid(b, c)
+      const dir = { x: m.x - a.x, y: m.y - a.y }
+      const far = (p: Pt) => rayEnd(p, { x: p.x + dir.x, y: p.y + dir.y }, ctx.width, ctx.height)
+      const mEnd = far(a)
+      const bEnd = far(b)
+      const cEnd = far(c)
+      line(a, mEnd)
+      line(b, bEnd)
+      line(c, cEnd)
+      line(b, c, { dash: [4, 4], width: 1, alpha: 0.7 })
+      s.boxes.push({ x: 0, y: 0, w: 0, h: 0, fill: d.color, alpha: 0.07, poly: [b, bEnd, cEnd, c] })
+      s.hitLines.push([a, mEnd], [b, bEnd], [c, cEnd])
+      break
+    }
+
+    case 'ellipse': {
+      if (!b) break
+      const cx = (a.x + b.x) / 2
+      const cy = (a.y + b.y) / 2
+      const rx = Math.abs(b.x - a.x) / 2
+      const ry = Math.abs(b.y - a.y) / 2
+      const poly: Pt[] = Array.from({ length: 48 }, (_, i) => {
+        const t = (i / 48) * Math.PI * 2
+        return { x: cx + rx * Math.cos(t), y: cy + ry * Math.sin(t) }
+      })
+      poly.forEach((p, i) => {
+        line(p, poly[(i + 1) % poly.length] as Pt, { width: d.width })
+      })
+      s.boxes.push({ x: 0, y: 0, w: 0, h: 0, fill: d.color, alpha: 0.12, poly })
+      s.hitPolys.push(poly)
+      break
+    }
+
+    case 'triangle': {
+      if (!b) break
+      if (!c) {
+        line(a, b)
+        s.hitLines.push([a, b])
+        break
+      }
+      line(a, b)
+      line(b, c)
+      line(c, a)
+      s.boxes.push({ x: 0, y: 0, w: 0, h: 0, fill: d.color, alpha: 0.12, poly: [a, b, c] })
+      s.hitLines.push([a, b], [b, c], [c, a])
+      s.hitPolys.push([a, b, c])
+      break
+    }
+
     case 'rect': {
       if (!b) break
       const box = boxFrom(a, b)
@@ -256,6 +414,63 @@ export function buildShape(d: Drawing, ctx: ShapeContext): Shape {
         alpha: 0.06,
       })
       line(a, b, { dash: [4, 4], width: 1, alpha: 0.6 })
+      break
+    }
+
+    case 'fibext': {
+      if (!b) break
+      line(a, b, { dash: [4, 4], width: 1, alpha: 0.6 })
+      if (!c) break
+      line(b, c, { dash: [4, 4], width: 1, alpha: 0.6 })
+      const [start, end, pullback] = d.anchors as [Anchor, Anchor, Anchor]
+      const x0 = c.x
+      const x1 = c.x + Math.max(120, Math.abs(b.x - a.x))
+      for (const level of FIB_EXT_LEVELS) {
+        const price = fibExtPrice(start.price, end.price, pullback.price, level)
+        const y = ctx.toPt({ time: pullback.time, price }).y
+        const strong = level === 1 || level === 1.618
+        line({ x: x0, y }, { x: x1, y }, { width: 1, alpha: strong ? 0.95 : 0.6 })
+        s.hitLines.push([
+          { x: x0, y },
+          { x: x1, y },
+        ])
+        s.labels.push(
+          label(x1 + 6, y, `${level} · ${ctx.formatPrice(price)}`, d.color, 'left', 'middle'),
+        )
+      }
+      break
+    }
+
+    case 'avwap': {
+      const first = Math.max(0, Math.round(ctx.logical(d.anchors[0]?.time ?? 0)))
+      const values = anchoredVwap(ctx.bars, first)
+      const pts = values.map((price, k) =>
+        ctx.toPt({ time: (ctx.bars[first + k] as Bar).time, price }),
+      )
+      for (let k = 1; k < pts.length; k++) {
+        const p = pts[k - 1] as Pt
+        const q = pts[k] as Pt
+        line(p, q)
+        s.hitLines.push([p, q])
+      }
+      const head = pts[0]
+      const tail = pts[pts.length - 1]
+      if (head) s.handles = [head]
+      if (tail && values.length > 0) {
+        const last = values[values.length - 1] as number
+        s.labels.push(
+          label(tail.x + 6, tail.y, `AVWAP ${ctx.formatPrice(last)}`, d.color, 'left', 'middle'),
+        )
+      }
+      break
+    }
+
+    case 'pricelabel': {
+      const text = ctx.formatPrice(d.anchors[0]?.price ?? 0)
+      const box = { x: a.x + 14, y: a.y - 32, w: text.length * 7.2 + 16, h: 20 }
+      line(a, { x: box.x, y: box.y + box.h }, { width: 1 })
+      s.labels.push(label(box.x, box.y + box.h / 2, text, '#ffffff', 'left', 'middle', d.color))
+      s.hitBoxes.push(box)
       break
     }
 

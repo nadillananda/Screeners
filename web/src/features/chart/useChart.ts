@@ -1,5 +1,8 @@
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { fetchCandles } from '../../lib/api'
+import { exchangeName } from '../../lib/exchanges'
+import { splitPair } from '../../lib/format'
+import type { Exchange } from '../../lib/protocol/Exchange'
 import type { Interval } from '../../lib/protocol/Interval'
 import { stream } from '../../lib/stream'
 import { useThemeVersion } from '../../lib/theme'
@@ -9,7 +12,7 @@ import { DrawingInteraction } from './drawings/interaction'
 import type { Drawing } from './drawings/model'
 import type { Pt } from './drawings/shapes'
 import { useChartStore } from './store'
-import { intervalSeconds, toBar } from './types'
+import { INTERVALS, intervalSeconds, toBar } from './types'
 
 const PAGE = 500
 
@@ -76,6 +79,8 @@ export function useChart(
         interaction.current?.setSeries(ctrl.series)
       }
       if (!prev || s.scaleMode !== prev.scaleMode) ctrl.setScaleMode(s.scaleMode)
+      if (!prev || s.invertScale !== prev.invertScale) ctrl.setInvert(s.invertScale)
+      if (!prev || s.settings !== prev.settings) ctrl.setSettings(s.settings)
       if (!prev || s.indicators !== prev.indicators) ctrl.setIndicators(s.indicators)
       if (!prev || s.drawings !== prev.drawings) ctrl.layer.setDrawings(s.drawings)
       if (!prev || s.hidden !== prev.hidden) ctrl.layer.setHidden(s.hidden)
@@ -103,6 +108,9 @@ export function useChart(
     let loadingOlder = false
     let exhausted = false
     setStatus({ loading: true, error: null })
+    const { base, quote, exchange } = splitPair(pairId)
+    const label = INTERVALS.find((i) => i.value === interval)?.label ?? interval
+    ctrl.setWatermark([`${base}/${quote}`, `${label} · ${exchangeName(exchange as Exchange)}`])
 
     fetchCandles(pairId, interval, { limit: PAGE, signal: ac.signal })
       .then(({ candles }) => {

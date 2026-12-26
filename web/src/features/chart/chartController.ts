@@ -1,20 +1,24 @@
 /**
  * Owns one Lightweight Charts instance: the price series, indicator series
- * and panes, and the drawing layer. React components talk to this class and
- * never to the chart library directly.
+ * and panes, the overlays and the drawing layer. React components talk to
+ * this class and never to the chart library directly.
  */
 import {
   AreaSeries,
   BarSeries,
+  BaselineSeries,
   CandlestickSeries,
   CrosshairMode,
   createChart,
+  createTextWatermark,
   HistogramSeries,
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
+  type ITextWatermarkPluginApi,
   LineSeries,
   LineStyle,
+  LineType,
   type Logical,
   type MouseEventParams,
   PriceScaleMode,
@@ -26,7 +30,16 @@ import {
 import { DrawingLayer, type LayerTheme } from './drawings/layer'
 import { TimeAxis } from './drawings/timeAxis'
 import { INDICATORS, type IndicatorInstance, type Output } from './indicators/registry'
-import { type Bar, type ChartType, heikinAshi, type ScaleMode } from './types'
+import { Countdown } from './overlays/countdown'
+import { VolumeProfileOverlay } from './overlays/volumeProfile'
+import {
+  type Bar,
+  type ChartSettings,
+  type ChartType,
+  DEFAULT_SETTINGS,
+  heikinAshi,
+  type ScaleMode,
+} from './types'
 
 export interface ChartTheme extends LayerTheme {
   bg: string
@@ -47,6 +60,8 @@ interface IndicatorView {
   series: ISeriesApi<SeriesType>[]
   outputs: Output[]
   guides: IPriceLine[]
+  /** Indicators drawn by an overlay instead of series (volume profile). */
+  overlay?: VolumeProfileOverlay
 }
 
 /** Load older bars when fewer than this many are left of the visible area. */
@@ -59,6 +74,8 @@ export class ChartController {
   private main: ISeriesApi<SeriesType>
   private type: ChartType = 'candles'
   private scaleMode: ScaleMode = 'normal'
+  private invert = false
+  private settings: ChartSettings = DEFAULT_SETTINGS
   private bars: Bar[] = []
   private step = 3600
   private views = new Map<string, IndicatorView>()
@@ -66,6 +83,11 @@ export class ChartController {
   private legendListener: ((d: LegendData) => void) | null = null
   private olderListener: (() => void) | null = null
   private hoverIndex: number | null = null
+  /** Index of the last bar shown while replaying; `null` when live. */
+  private cut: number | null = null
+  private readonly countdown = new Countdown()
+  private watermark: ITextWatermarkPluginApi<Time> | null = null
+  private watermarkLines: string[] = []
 
   constructor(
     container: HTMLElement,
@@ -86,16 +108,19 @@ export class ChartController {
         timeVisible: true,
         secondsVisible: false,
         rightOffset: 8,
-        tickMarkFormatter: tickMark,
+        tickMarkFormatter: FORMATS.local.tick,
       },
       crosshair: { mode: CrosshairMode.Normal },
-      localization: { timeFormatter: (t: Time) => fullTime(t as UTCTimestamp) },
+      localization: { timeFormatter: FORMATS.local.full },
     })
     this.layer = new DrawingLayer(theme)
+    this.layer.bars = () => this.shown()
     this.main = this.createMain('candles')
     this.chart.subscribeCrosshairMove((p) => this.onCrosshair(p))
     this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
-      if (range && range.from < PREFETCH_BARS && this.bars.length > 0) this.olderListener?.()
+      if (!range) return
+      if (range.from < PREFETCH_BARS && this.bars.length > 0) this.olderListener?.()
+      if (this.type === 'baseline') this.updateBaseline(range.from)
     })
   }
 
@@ -103,8 +128,18 @@ export class ChartController {
     return this.main
   }
 
+  /** Every loaded bar, including ones hidden by a replay. */
   get data(): readonly Bar[] {
     return this.bars
+  }
+
+  get replaying(): boolean {
+    return this.cut != null
+  }
+
+  /** The last bar shown during a replay. */
+  get replayBar(): Bar | null {
+    return this.cut == null ? null : (this.bars[this.cut] ?? null)
   }
 
   onLegend(fn: (d: LegendData) => void): void {
@@ -119,6 +154,7 @@ export class ChartController {
   setData(bars: Bar[], stepSeconds: number): void {
     this.bars = bars
     this.step = stepSeconds
+    this.cut = null
     this.syncAxis()
     this.applyPriceFormat()
     this.main.setData(this.mainData())
@@ -128,6 +164,7 @@ export class ChartController {
       from: Math.max(0, n - VISIBLE_BARS) as Logical,
       to: (n + 8) as Logical,
     })
+    this.syncCountdown()
     this.emitLegend()
   }
 
@@ -138,6 +175,7 @@ export class ChartController {
     if (fresh.length === 0) return
     const range = this.chart.timeScale().getVisibleLogicalRange()
     this.bars = [...fresh, ...this.bars]
+    if (this.cut != null) this.cut += fresh.length
     this.syncAxis()
     this.main.setData(this.mainData())
     this.renderIndicators(true)
@@ -157,27 +195,68 @@ export class ChartController {
     if (appended) this.bars.push(bar)
     else this.bars[this.bars.length - 1] = bar
     if (appended) this.syncAxis()
+    // A replay keeps showing the past; live bars wait until it ends.
+    if (this.cut != null) return
     const data = this.mainData()
     const point = data[data.length - 1]
     if (point) this.main.update(point)
+    if (this.type === 'columns' && appended) this.main.setData(data)
     this.renderIndicators(false)
+    this.syncCountdown()
     if (this.hoverIndex === null) this.emitLegend()
   }
 
   setType(type: ChartType): void {
     if (type === this.type) return
-    this.main.detachPrimitive(this.layer)
+    this.detachOverlays()
     this.chart.removeSeries(this.main)
     this.type = type
     this.main = this.createMain(type)
     this.applyPriceFormat()
     this.main.setData(this.mainData())
+    for (const view of this.views.values()) {
+      if (view.overlay) this.main.attachPrimitive(view.overlay)
+    }
+    this.syncCountdown()
   }
 
   /** Applies to the price pane only; indicator panes always stay linear. */
   setScaleMode(mode: ScaleMode): void {
     this.scaleMode = mode
     this.chart.priceScale('right', 0).applyOptions({ mode: SCALE_MODES[mode], autoScale: true })
+  }
+
+  setInvert(invert: boolean): void {
+    this.invert = invert
+    this.chart.priceScale('right', 0).applyOptions({ invertScale: invert })
+  }
+
+  setSettings(settings: ChartSettings): void {
+    this.settings = settings
+    const fmt = FORMATS[settings.timeZone]
+    this.chart.applyOptions({
+      grid: {
+        vertLines: { visible: settings.grid, color: this.theme.grid },
+        horzLines: { visible: settings.grid, color: this.theme.grid },
+      },
+      crosshair: {
+        mode: settings.crosshair === 'magnet' ? CrosshairMode.Magnet : CrosshairMode.Normal,
+      },
+      timeScale: { tickMarkFormatter: fmt.tick },
+      localization: { timeFormatter: fmt.full },
+    })
+    this.main.applyOptions({
+      priceLineVisible: settings.priceLine,
+      lastValueVisible: settings.priceLine,
+    })
+    this.syncWatermark()
+    this.syncCountdown()
+  }
+
+  /** Text for the watermark, one entry per line. */
+  setWatermark(lines: string[]): void {
+    this.watermarkLines = lines
+    this.syncWatermark()
   }
 
   setIndicators(instances: IndicatorInstance[]): void {
@@ -193,12 +272,18 @@ export class ChartController {
         textColor: theme.muted,
         panes: { separatorColor: theme.border, separatorHoverColor: theme.grid },
       },
-      grid: { vertLines: { color: theme.grid }, horzLines: { color: theme.grid } },
+      grid: {
+        vertLines: { color: theme.grid, visible: this.settings.grid },
+        horzLines: { color: theme.grid, visible: this.settings.grid },
+      },
       rightPriceScale: { borderColor: theme.border },
       timeScale: { borderColor: theme.border },
     })
     this.main.applyOptions(this.mainOptions(this.type))
+    if (this.type === 'columns') this.main.setData(this.mainData())
     this.layer.setTheme(theme)
+    this.syncWatermark()
+    this.syncCountdown()
     this.rebuildIndicators()
   }
 
@@ -211,28 +296,108 @@ export class ChartController {
     return this.chart.takeScreenshot(true, false)
   }
 
+  /** The bar index under an x coordinate in the price pane. */
+  indexAt(x: number): number | null {
+    const logical = this.chart.timeScale().coordinateToLogical(x)
+    if (logical == null || this.bars.length === 0) return null
+    return Math.min(this.bars.length - 1, Math.max(0, Math.round(logical)))
+  }
+
+  /** Starts a replay that shows bars up to `index` and hides the rest. */
+  startReplay(index: number): void {
+    this.cut = Math.min(this.bars.length - 1, Math.max(0, index))
+    this.refreshShown()
+  }
+
+  /** Moves the replay by `delta` bars. Returns false at either end. */
+  stepReplay(delta: number): boolean {
+    if (this.cut == null) return false
+    const next = Math.min(this.bars.length - 1, Math.max(0, this.cut + delta))
+    if (next === this.cut) return false
+    this.cut = next
+    this.refreshShown()
+    // Keep the newest shown bar in view, a little in from the right edge.
+    const range = this.chart.timeScale().getVisibleLogicalRange()
+    if (range && next > range.to - 4) {
+      const span = range.to - range.from
+      this.chart.timeScale().setVisibleLogicalRange({
+        from: (next + 6 - span) as Logical,
+        to: (next + 6) as Logical,
+      })
+    }
+    return next < this.bars.length - 1
+  }
+
+  /** Ends a replay and shows every bar again, live. */
+  stopReplay(): void {
+    if (this.cut == null) return
+    this.cut = null
+    this.refreshShown()
+    this.chart.timeScale().scrollToRealTime()
+  }
+
   destroy(): void {
+    this.watermark?.detach()
     this.chart.remove()
   }
 
   // --- internals ---
 
+  /** What the chart shows: every bar, or the ones before the replay cut. */
+  private shown(): Bar[] {
+    return this.cut == null ? this.bars : this.bars.slice(0, this.cut + 1)
+  }
+
+  private refreshShown(): void {
+    this.main.setData(this.mainData())
+    this.renderIndicators(true)
+    this.syncCountdown()
+    this.emitLegend()
+  }
+
   private createMain(type: ChartType): ISeriesApi<SeriesType> {
-    const opts = this.mainOptions(type)
-    const series: ISeriesApi<SeriesType> =
-      type === 'bars'
-        ? this.chart.addSeries(BarSeries, opts)
-        : type === 'line'
-          ? this.chart.addSeries(LineSeries, opts)
-          : type === 'area'
-            ? this.chart.addSeries(AreaSeries, opts)
-            : this.chart.addSeries(CandlestickSeries, opts)
+    const opts = {
+      ...this.mainOptions(type),
+      priceLineVisible: this.settings.priceLine,
+      lastValueVisible: this.settings.priceLine,
+    }
+    let series: ISeriesApi<SeriesType>
+    switch (type) {
+      case 'bars':
+        series = this.chart.addSeries(BarSeries, opts)
+        break
+      case 'line':
+      case 'linemarkers':
+      case 'stepline':
+        series = this.chart.addSeries(LineSeries, opts)
+        break
+      case 'area':
+        series = this.chart.addSeries(AreaSeries, opts)
+        break
+      case 'baseline':
+        series = this.chart.addSeries(BaselineSeries, opts)
+        break
+      case 'columns':
+        series = this.chart.addSeries(HistogramSeries, opts)
+        break
+      default:
+        series = this.chart.addSeries(CandlestickSeries, opts)
+    }
     series.attachPrimitive(this.layer)
+    series.attachPrimitive(this.countdown)
     return series
   }
 
+  private detachOverlays(): void {
+    this.main.detachPrimitive(this.layer)
+    this.main.detachPrimitive(this.countdown)
+    for (const view of this.views.values()) {
+      if (view.overlay) this.main.detachPrimitive(view.overlay)
+    }
+  }
+
   private mainOptions(type: ChartType): Record<string, unknown> {
-    const { up, down } = this.theme
+    const { up, down, text } = this.theme
     switch (type) {
       case 'hollow':
         return {
@@ -246,7 +411,11 @@ export class ChartController {
       case 'bars':
         return { upColor: up, downColor: down, thinBars: false }
       case 'line':
-        return { color: this.theme.text, lineWidth: 2 }
+        return { color: text, lineWidth: 2 }
+      case 'linemarkers':
+        return { color: text, lineWidth: 2, pointMarkersVisible: true, pointMarkersRadius: 2 }
+      case 'stepline':
+        return { color: text, lineWidth: 2, lineType: LineType.WithSteps }
       case 'area':
         return {
           lineColor: up,
@@ -254,6 +423,18 @@ export class ChartController {
           bottomColor: withAlpha(up, 0.02),
           lineWidth: 2,
         }
+      case 'baseline':
+        return {
+          topLineColor: up,
+          topFillColor1: withAlpha(up, 0.28),
+          topFillColor2: withAlpha(up, 0.04),
+          bottomLineColor: down,
+          bottomFillColor1: withAlpha(down, 0.04),
+          bottomFillColor2: withAlpha(down, 0.28),
+          lineWidth: 2,
+        }
+      case 'columns':
+        return { color: withAlpha(up, 0.7) }
       default:
         return {
           upColor: up,
@@ -267,17 +448,39 @@ export class ChartController {
   }
 
   private mainData() {
-    const source = this.type === 'heikin' ? heikinAshi(this.bars) : this.bars
-    if (this.type === 'line' || this.type === 'area') {
-      return source.map((b) => ({ time: b.time as UTCTimestamp, value: b.close }))
+    const bars = this.shown()
+    const source = this.type === 'heikin' ? heikinAshi(bars) : bars
+    switch (this.type) {
+      case 'line':
+      case 'linemarkers':
+      case 'stepline':
+      case 'area':
+      case 'baseline':
+        return source.map((b) => ({ time: b.time as UTCTimestamp, value: b.close }))
+      case 'columns': {
+        const { up, down } = this.theme
+        return source.map((b, i) => {
+          const prev = source[i - 1]?.close ?? b.open
+          const color = withAlpha(b.close >= prev ? up : down, 0.7)
+          return { time: b.time as UTCTimestamp, value: b.close, color }
+        })
+      }
+      default:
+        return source.map((b) => ({
+          time: b.time as UTCTimestamp,
+          open: b.open,
+          high: b.high,
+          low: b.low,
+          close: b.close,
+        }))
     }
-    return source.map((b) => ({
-      time: b.time as UTCTimestamp,
-      open: b.open,
-      high: b.high,
-      low: b.low,
-      close: b.close,
-    }))
+  }
+
+  /** The baseline sits at the close of the first visible bar. */
+  private updateBaseline(from: number): void {
+    const bars = this.shown()
+    const bar = bars[Math.min(bars.length - 1, Math.max(0, Math.ceil(from)))]
+    if (bar) this.main.applyOptions({ baseValue: { type: 'price', price: bar.close } })
   }
 
   private syncAxis(): void {
@@ -286,6 +489,35 @@ export class ChartController {
       this.step,
     )
     this.layer.formatSpan = formatSpan
+  }
+
+  private syncCountdown(): void {
+    const last = this.shown()[this.shown().length - 1]
+    this.countdown.open = last?.time ?? 0
+    this.countdown.step = this.step
+    this.countdown.price = last?.close ?? null
+    this.countdown.enabled = this.settings.countdown && this.settings.priceLine && this.cut == null
+    const prev = this.shown()[this.shown().length - 2]
+    const up = last && prev ? last.close >= prev.close : true
+    this.countdown.color = withAlpha(up ? this.theme.up : this.theme.down, 0.85)
+  }
+
+  private syncWatermark(): void {
+    this.watermark?.detach()
+    this.watermark = null
+    const pane = this.chart.panes()[0]
+    if (!this.settings.watermark || !pane || this.watermarkLines.length === 0) return
+    const color = withAlpha(this.theme.muted, 0.14)
+    this.watermark = createTextWatermark(pane, {
+      horzAlign: 'center',
+      vertAlign: 'center',
+      lines: this.watermarkLines.map((text, i) => ({
+        text,
+        color,
+        fontSize: i === 0 ? 56 : 20,
+        fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+      })),
+    })
   }
 
   private applyPriceFormat(): void {
@@ -299,13 +531,26 @@ export class ChartController {
   private rebuildIndicators(): void {
     for (const view of this.views.values()) {
       for (const s of view.series) this.chart.removeSeries(s)
+      if (view.overlay) this.main.detachPrimitive(view.overlay)
     }
     this.views.clear()
     let pane = 1
     for (const instance of this.instances) {
       const def = INDICATORS[instance.kind]
+      if (def.custom === 'volumeProfile') {
+        const overlay = new VolumeProfileOverlay(() => this.shown())
+        overlay.rows = instance.params.rows ?? 24
+        overlay.valueShare = (instance.params.value ?? 70) / 100
+        overlay.color = instance.color
+        overlay.up = this.theme.up
+        overlay.down = this.theme.down
+        overlay.visible = instance.visible
+        this.main.attachPrimitive(overlay)
+        this.views.set(instance.id, { instance, series: [], outputs: [], guides: [], overlay })
+        continue
+      }
       const target = def.placement === 'overlay' ? 0 : pane++
-      const outputs = def.compute(this.bars, instance.params, instance.color)
+      const outputs = def.compute(this.shown(), instance.params, instance.color)
       const series = outputs.map((o) => this.addOutputSeries(o, target, instance))
       const guides = (def.guides ?? []).map((price) =>
         (series[0] as ISeriesApi<SeriesType>).createPriceLine({
@@ -322,8 +567,11 @@ export class ChartController {
     panes[0]?.setStretchFactor(3)
     for (const p of panes.slice(1)) p.setStretchFactor(1)
     // New panes can pick up the price pane's scale mode; pin it back.
-    this.chart.priceScale('right', 0).applyOptions({ mode: SCALE_MODES[this.scaleMode] })
+    this.chart
+      .priceScale('right', 0)
+      .applyOptions({ mode: SCALE_MODES[this.scaleMode], invertScale: this.invert })
     this.renderIndicators(true)
+    this.syncWatermark()
   }
 
   private addOutputSeries(
@@ -357,6 +605,7 @@ export class ChartController {
         ...common,
         color: o.color,
         lineWidth: o.faint ? 1 : 2,
+        lineType: o.style === 'step' ? LineType.WithSteps : LineType.Simple,
         lineVisible: o.style !== 'dots',
         pointMarkersVisible: o.style === 'dots',
         pointMarkersRadius: 2,
@@ -370,13 +619,18 @@ export class ChartController {
 
   /** Recomputes indicator values. `full` resets data; otherwise only the tail moves. */
   private renderIndicators(full: boolean): void {
+    const bars = this.shown()
     for (const view of this.views.values()) {
+      if (view.overlay) {
+        view.overlay.refresh()
+        continue
+      }
       const def = INDICATORS[view.instance.kind]
-      view.outputs = def.compute(this.bars, view.instance.params, view.instance.color)
+      view.outputs = def.compute(bars, view.instance.params, view.instance.color)
       view.outputs.forEach((o, i) => {
         const s = view.series[i]
         if (!s) return
-        const data = this.outputData(o)
+        const data = this.outputData(o, bars)
         if (full) {
           s.setData(data)
           return
@@ -387,11 +641,11 @@ export class ChartController {
     }
   }
 
-  private outputData(o: Output) {
+  private outputData(o: Output, bars: readonly Bar[]) {
     const { up, down } = this.theme
     const out = []
-    for (let i = 0; i < this.bars.length; i++) {
-      const bar = this.bars[i] as Bar
+    for (let i = 0; i < bars.length; i++) {
+      const bar = bars[i] as Bar
       const v = o.values[i]
       const time = bar.time as UTCTimestamp
       if (v == null) {
@@ -414,7 +668,8 @@ export class ChartController {
 
   private emitLegend(): void {
     if (!this.legendListener) return
-    const n = this.bars.length
+    const bars = this.shown()
+    const n = bars.length
     const index = Math.min(n - 1, Math.max(0, this.hoverIndex ?? n - 1))
     const values = new Map<string, (number | null)[]>()
     for (const [id, view] of this.views) {
@@ -424,8 +679,8 @@ export class ChartController {
       )
     }
     this.legendListener({
-      bar: this.bars[index] ?? null,
-      previousClose: this.bars[index - 1]?.close ?? null,
+      bar: bars[index] ?? null,
+      previousClose: bars[index - 1]?.close ?? null,
       values,
     })
   }
@@ -435,6 +690,7 @@ const SCALE_MODES: Record<ScaleMode, PriceScaleMode> = {
   normal: PriceScaleMode.Normal,
   log: PriceScaleMode.Logarithmic,
   percent: PriceScaleMode.Percentage,
+  indexed: PriceScaleMode.IndexedTo100,
 }
 
 function withAlpha(hex: string, alpha: number): string {
@@ -444,37 +700,48 @@ function withAlpha(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
 }
 
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
-const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
-const monthFmt = new Intl.DateTimeFormat(undefined, { month: 'short', year: '2-digit' })
-const yearFmt = new Intl.DateTimeFormat(undefined, { year: 'numeric' })
-const fullFmt = new Intl.DateTimeFormat(undefined, {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  year: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-})
-
-/** Axis labels in the viewer's local time zone. */
-function tickMark(time: Time, type: TickMarkType): string {
-  const d = new Date((time as number) * 1000)
-  switch (type) {
-    case TickMarkType.Year:
-      return yearFmt.format(d)
-    case TickMarkType.Month:
-      return monthFmt.format(d)
-    case TickMarkType.DayOfMonth:
-      return dayFmt.format(d)
-    default:
-      return timeFmt.format(d)
+/** Axis and crosshair labels in the viewer's time zone or in UTC. */
+function makeFormats(timeZone: string | undefined) {
+  const zone = timeZone ? { timeZone } : {}
+  const timeFmt = new Intl.DateTimeFormat(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    ...zone,
+  })
+  const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', ...zone })
+  const monthFmt = new Intl.DateTimeFormat(undefined, { month: 'short', year: '2-digit', ...zone })
+  const yearFmt = new Intl.DateTimeFormat(undefined, { year: 'numeric', ...zone })
+  const fullFmt = new Intl.DateTimeFormat(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    ...zone,
+  })
+  const suffix = timeZone ? ' UTC' : ''
+  return {
+    tick(time: Time, type: TickMarkType): string {
+      const d = new Date((time as number) * 1000)
+      switch (type) {
+        case TickMarkType.Year:
+          return yearFmt.format(d)
+        case TickMarkType.Month:
+          return monthFmt.format(d)
+        case TickMarkType.DayOfMonth:
+          return dayFmt.format(d)
+        default:
+          return timeFmt.format(d)
+      }
+    },
+    full(t: Time): string {
+      return fullFmt.format(new Date((t as UTCTimestamp) * 1000)) + suffix
+    },
   }
 }
 
-function fullTime(t: UTCTimestamp): string {
-  return fullFmt.format(new Date(t * 1000))
-}
+const FORMATS = { local: makeFormats(undefined), utc: makeFormats('UTC') }
 
 export function formatSpan(seconds: number): string {
   const m = Math.round(seconds / 60)

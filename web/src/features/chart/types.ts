@@ -10,8 +10,42 @@ export interface Bar {
   volume: number
 }
 
-export type ChartType = 'candles' | 'hollow' | 'bars' | 'line' | 'area' | 'heikin'
-export type ScaleMode = 'normal' | 'log' | 'percent'
+export type ChartType =
+  | 'candles'
+  | 'hollow'
+  | 'bars'
+  | 'heikin'
+  | 'line'
+  | 'linemarkers'
+  | 'stepline'
+  | 'area'
+  | 'baseline'
+  | 'columns'
+export type ScaleMode = 'normal' | 'log' | 'percent' | 'indexed'
+
+/** Display settings for the chart, kept with the other chart preferences. */
+export interface ChartSettings {
+  /** Axis and legend times: the viewer's zone or UTC. */
+  timeZone: 'local' | 'utc'
+  grid: boolean
+  /** `magnet` snaps the crosshair to the close of the bar under it. */
+  crosshair: 'normal' | 'magnet'
+  /** Time left in the current bar, under the last price. */
+  countdown: boolean
+  /** Symbol and timeframe in large faint letters behind the bars. */
+  watermark: boolean
+  /** Dashed line and label at the last price. */
+  priceLine: boolean
+}
+
+export const DEFAULT_SETTINGS: ChartSettings = {
+  timeZone: 'local',
+  grid: true,
+  crosshair: 'normal',
+  countdown: true,
+  watermark: false,
+  priceLine: true,
+}
 
 export const INTERVALS: readonly { value: Interval; label: string; seconds: number }[] = [
   { value: '1m', label: '1m', seconds: 60 },
@@ -28,10 +62,16 @@ export const CHART_TYPES: readonly { value: ChartType; label: string }[] = [
   { value: 'candles', label: 'Candles' },
   { value: 'hollow', label: 'Hollow candles' },
   { value: 'bars', label: 'OHLC bars' },
-  { value: 'line', label: 'Line' },
-  { value: 'area', label: 'Area' },
   { value: 'heikin', label: 'Heikin Ashi' },
+  { value: 'line', label: 'Line' },
+  { value: 'linemarkers', label: 'Line with markers' },
+  { value: 'stepline', label: 'Step line' },
+  { value: 'area', label: 'Area' },
+  { value: 'baseline', label: 'Baseline' },
+  { value: 'columns', label: 'Columns' },
 ]
+
+export const SCALE_MODES: readonly ScaleMode[] = ['normal', 'log', 'percent', 'indexed']
 
 export function intervalSeconds(interval: Interval): number {
   return INTERVALS.find((i) => i.value === interval)?.seconds ?? 3600

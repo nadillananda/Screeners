@@ -10,15 +10,22 @@ import { useAccountStore } from '../account/store'
 import { type Drawing, TOOLS, type ToolKind } from './drawings/model'
 import { cleanParams, INDICATORS, type IndicatorKind } from './indicators/registry'
 import { type Prefs, prefsChanged, prefsOf, useChartStore } from './store'
-import { type ChartType, INTERVALS, type ScaleMode } from './types'
+import {
+  CHART_TYPES,
+  type ChartSettings,
+  type ChartType,
+  DEFAULT_SETTINGS,
+  INTERVALS,
+  SCALE_MODES,
+  type ScaleMode,
+} from './types'
 
 const PREFS = 'chart.prefs'
 const drawingsKey = (pairId: string) => `drawings:${pairId}`
 const MAX_DRAWINGS = 500
 const MAX_INDICATORS = 20
 
-const CHART_TYPES: readonly ChartType[] = ['candles', 'hollow', 'bars', 'line', 'area', 'heikin']
-const SCALES: readonly ScaleMode[] = ['normal', 'log', 'percent']
+const TYPES = new Set<string>(CHART_TYPES.map((t) => t.value))
 const KINDS = new Set<string>(TOOLS.map((t) => t.kind))
 const COLOR = /^#[0-9a-f]{3,8}$/i
 
@@ -30,9 +37,11 @@ export function cleanPrefs(raw: unknown): Partial<Prefs> {
   if (!isObject(raw)) return {}
   const out: Partial<Prefs> = {}
   if (INTERVALS.some((i) => i.value === raw.interval)) out.interval = raw.interval as Interval
-  if (CHART_TYPES.includes(raw.chartType as ChartType)) out.chartType = raw.chartType as ChartType
-  if (SCALES.includes(raw.scaleMode as ScaleMode)) out.scaleMode = raw.scaleMode as ScaleMode
+  if (TYPES.has(String(raw.chartType))) out.chartType = raw.chartType as ChartType
+  if (SCALE_MODES.includes(raw.scaleMode as ScaleMode)) out.scaleMode = raw.scaleMode as ScaleMode
+  if (typeof raw.invertScale === 'boolean') out.invertScale = raw.invertScale
   if (typeof raw.magnet === 'boolean') out.magnet = raw.magnet
+  if (isObject(raw.settings)) out.settings = cleanSettings(raw.settings)
   if (isObject(raw.style) && COLOR.test(String(raw.style.color)) && isNum(raw.style.width)) {
     out.style = {
       color: String(raw.style.color),
@@ -56,6 +65,19 @@ export function cleanPrefs(raw: unknown): Partial<Prefs> {
       })
   }
   return out
+}
+
+function cleanSettings(raw: Record<string, unknown>): ChartSettings {
+  const flag = (key: keyof ChartSettings) =>
+    typeof raw[key] === 'boolean' ? (raw[key] as boolean) : (DEFAULT_SETTINGS[key] as boolean)
+  return {
+    timeZone: raw.timeZone === 'utc' ? 'utc' : 'local',
+    crosshair: raw.crosshair === 'magnet' ? 'magnet' : 'normal',
+    grid: flag('grid'),
+    countdown: flag('countdown'),
+    watermark: flag('watermark'),
+    priceLine: flag('priceLine'),
+  }
 }
 
 /** Valid drawings only, or `null` when the value is not a drawing list at all. */
@@ -82,6 +104,7 @@ export function cleanDrawings(raw: unknown): Drawing[] | null {
       width: isNum(d.width) ? Math.min(4, Math.max(1, d.width)) : 2,
       ...(typeof d.text === 'string' ? { text: d.text.slice(0, 500) } : {}),
       ...(d.locked === true ? { locked: true } : {}),
+      ...(d.hidden === true ? { hidden: true } : {}),
     }))
 }
 

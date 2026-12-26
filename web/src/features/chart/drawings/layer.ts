@@ -14,6 +14,7 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
+import type { Bar } from '../types'
 import type { Drawing } from './model'
 import { buildShape, hitShape, type Pt, type Shape, type ShapeContext } from './shapes'
 import { TimeAxis } from './timeAxis'
@@ -63,6 +64,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   formatSpan: (seconds: number) => string = (s) => `${s}s`
   selectedId: string | null = null
   hoverId: string | null = null
+  /** The bars on the chart, for tools computed from data (VWAP, regression). */
+  bars: () => readonly Bar[] = () => []
 
   private chart: IChartApi | null = null
   private series: ISeriesApi<SeriesType> | null = null
@@ -173,6 +176,9 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       barsBetween: (a, b) => this.axis.barsBetween(a, b),
       formatSpan: this.formatSpan,
       colors: this.theme,
+      bars: this.bars(),
+      logical: (time) => this.axis.toLogical(time),
+      timeAt: (logical) => this.axis.toTime(logical),
     }
   }
 
@@ -181,7 +187,9 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     this.shapes = []
     this.axisViews = []
     if (!ctx || this.hidden || this.axis.length === 0) return
-    const list = this.drawings.map((d) => (this.preview?.id === d.id ? this.preview : d))
+    const list = this.drawings
+      .filter((d) => !d.hidden)
+      .map((d) => (this.preview?.id === d.id ? this.preview : d))
     if (this.draft) list.push(this.draft)
     for (const drawing of list) {
       this.shapes.push({ drawing, shape: buildShape(drawing, ctx) })
@@ -189,9 +197,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     // Price axis tags: always for horizontal levels, all anchors for the selection.
     for (const d of list) {
       const selected = d.id === this.selectedId || d === this.draft
-      const levels = d.kind === 'hline' || d.kind === 'hray'
+      const levels = d.kind === 'hline' || d.kind === 'hray' || d.kind === 'cross'
       if (!selected && !levels) continue
-      if (d.kind === 'text' || d.kind === 'vline') continue
+      // Tools placed by time only have no meaningful anchor price.
+      if (['text', 'vline', 'avwap', 'regression'].includes(d.kind)) continue
       for (const a of d.anchors) {
         const y = this.series?.priceToCoordinate(a.price)
         if (y != null) this.axisViews.push(new PriceLabel(y, this.formatPrice(a.price), d.color))
