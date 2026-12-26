@@ -6,6 +6,7 @@ mod app;
 mod auth;
 mod candles;
 mod config;
+mod email;
 mod error;
 mod net;
 mod outbound;
@@ -25,10 +26,11 @@ use screeners_store::Store;
 use tokio::sync::mpsc;
 
 use crate::alerts::Alerts;
-use crate::app::AppState;
+use crate::app::{AppState, Services};
 use crate::auth::Auth;
 use crate::candles::Charts;
 use crate::config::Config;
+use crate::email::Mailer;
 use crate::push::Push;
 
 /// Room for bursts such as the first ticker arrays on connect.
@@ -87,6 +89,14 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(engine.run(events_rx));
 
     let charts = (!venues.is_empty()).then(|| Arc::new(Charts::new(&venues, store.clone())));
+    let mailer = match (&store, &cfg.smtp_url) {
+        (Some(_), Some(url)) => {
+            let mailer = Mailer::new(url, &cfg.email_from).context("setting up email sign-in")?;
+            tracing::info!(from = %cfg.email_from, "email sign-in on");
+            Some(Arc::new(mailer))
+        }
+        _ => None,
+    };
     let (auth, alerts, push) = match &store {
         Some(store) => {
             let auth =
@@ -104,7 +114,8 @@ async fn main() -> anyhow::Result<()> {
         None => (None, None, None),
     };
     let bind = cfg.bind;
-    let router = app::router(AppState::new(cfg, snapshots, store, charts, auth, alerts, push));
+    let services = Services { store, charts, auth, alerts, push, mailer };
+    let router = app::router(AppState::new(cfg, snapshots, services));
     let listener =
         tokio::net::TcpListener::bind(bind).await.with_context(|| format!("binding {bind}"))?;
     tracing::info!(%bind, "listening");
@@ -115,7 +126,7 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Drops expired sessions once an hour.
+/// Drops expired sessions and sign-in tokens once an hour.
 async fn sweep_sessions(store: Store) {
     let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));
     loop {
@@ -126,6 +137,9 @@ async fn sweep_sessions(store: Store) {
             Err(err) => {
                 tracing::warn!(err = %screeners_feeds::ErrorChain(&err), "session sweep failed")
             }
+        }
+        if let Err(err) = store.delete_expired_email_tokens().await {
+            tracing::warn!(err = %screeners_feeds::ErrorChain(&err), "email token sweep failed");
         }
     }
 }

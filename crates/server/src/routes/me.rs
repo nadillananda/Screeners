@@ -40,6 +40,8 @@ pub struct MeOut {
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
     passkeys: Vec<PasskeyOut>,
+    /// Verified address for email sign-in, if any.
+    email: Option<String>,
 }
 
 pub(crate) async fn me_out(store: &Store, user: User) -> Result<MeOut, ApiError> {
@@ -55,6 +57,7 @@ pub(crate) async fn me_out(store: &Store, user: User) -> Result<MeOut, ApiError>
         })
         .collect();
     Ok(MeOut {
+        email: store.user_email(user.id).await?,
         id: user.id,
         display_name: user.display_name,
         created_at: user.created_at,

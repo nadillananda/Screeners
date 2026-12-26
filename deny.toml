@@ -20,6 +20,8 @@ allow = [
   "Zlib",
   "Unicode-3.0",
   "CDLA-Permissive-2.0",
+  # Zero-clause BSD: no conditions at all (quoted_printable, used by lettre).
+  "0BSD",
   # Screeners itself is MPL-2.0 (ADR 0013), so MPL-2.0 dependencies such as
   # webauthn-rs are fine.
   "MPL-2.0",
