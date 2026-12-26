@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { icons } from '../../components/icons'
-import { formatPrice, formatVolume } from '../../lib/format'
+import { formatPrice, formatVolume, pairLabel } from '../../lib/format'
 import styles from './Chart.module.css'
 import type { ChartController, LegendData } from './chartController'
 import { INDICATORS } from './indicators/registry'
-import { useChartStore } from './store'
+import { COMPARE_COLORS, useChartStore } from './store'
 
 interface Props {
   ctrl: ChartController | null
@@ -18,6 +18,8 @@ export function Legend({ ctrl, title, onEdit }: Props) {
   const indicators = useChartStore((s) => s.indicators)
   const updateIndicator = useChartStore((s) => s.updateIndicator)
   const removeIndicator = useChartStore((s) => s.removeIndicator)
+  const compares = useChartStore((s) => s.compares)
+  const removeCompare = useChartStore((s) => s.removeCompare)
 
   useEffect(() => {
     if (!ctrl) return
@@ -72,6 +74,32 @@ export function Legend({ ctrl, title, onEdit }: Props) {
           </span>
         )}
       </div>
+      {compares.map((id, i) => {
+        const value = data?.compares.get(id)
+        return (
+          <div key={id} className={styles.legendRow}>
+            <span
+              className={styles.legendName}
+              style={{ color: COMPARE_COLORS[i % COMPARE_COLORS.length] }}
+            >
+              {pairLabel(id)}
+            </span>
+            <span className={styles.legendValues}>
+              <span>{value == null ? '–' : formatPrice(value)}</span>
+            </span>
+            <span className={styles.legendActions}>
+              <button
+                type="button"
+                aria-label={`Stop comparing ${pairLabel(id)}`}
+                title="Stop comparing"
+                onClick={() => removeCompare(id)}
+              >
+                {icons.close}
+              </button>
+            </span>
+          </div>
+        )
+      })}
       {indicators.map((inst) => {
         const def = INDICATORS[inst.kind]
         const values = data?.values.get(inst.id) ?? []

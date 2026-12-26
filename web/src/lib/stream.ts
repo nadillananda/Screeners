@@ -7,6 +7,9 @@ import { streamUrl } from './api'
 import type { Interval } from './protocol/Interval'
 import type { Screen } from './protocol/Screen'
 
+/** Most candle feeds the server follows for one connection. */
+export const MAX_CANDLE_STREAMS = 8
+
 type Kind = FromWorker['kind']
 type EventOf<K extends Kind> = Extract<FromWorker, { kind: K }>
 type Listener<K extends Kind> = (event: EventOf<K>) => void
@@ -15,6 +18,8 @@ class StreamClient {
   private worker: Worker | null = null
   private listeners = new Map<Kind, Set<(e: FromWorker) => void>>()
   private last = new Map<Kind, FromWorker>()
+  private watches = new Map<string, { pairId: string; interval: Interval; count: number }>()
+  private syncQueued = false
 
   /** Starts the worker once. Safe to call many times. */
   start(): void {
@@ -41,12 +46,40 @@ class StreamClient {
     this.post({ kind: 'subscribe', screen })
   }
 
-  watchCandles(pairId: string, interval: Interval): void {
-    this.post({ kind: 'watchCandles', pairId, interval })
+  /**
+   * Follows live candles for a pair and timeframe until the returned
+   * function is called. Several charts can watch at once; feeds are shared
+   * and counted, and the first ones watched win when there are too many.
+   */
+  watch(pairId: string, interval: Interval): () => void {
+    const key = `${pairId}|${interval}`
+    const found = this.watches.get(key)
+    if (found) found.count++
+    else this.watches.set(key, { pairId, interval, count: 1 })
+    this.queueSync()
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      const w = this.watches.get(key)
+      if (!w) return
+      w.count--
+      if (w.count <= 0) this.watches.delete(key)
+      this.queueSync()
+    }
   }
 
-  unwatchCandles(): void {
-    this.post({ kind: 'unwatchCandles' })
+  /** One message per burst of watch changes, e.g. a layout opening four charts. */
+  private queueSync(): void {
+    if (this.syncQueued) return
+    this.syncQueued = true
+    queueMicrotask(() => {
+      this.syncQueued = false
+      const streams = [...this.watches.values()]
+        .slice(0, MAX_CANDLE_STREAMS)
+        .map(({ pairId, interval }) => ({ pairId, interval }))
+      this.post({ kind: 'watchSet', streams })
+    })
   }
 
   /** New socket with the current cookies, after signing in or out. */

@@ -11,8 +11,8 @@ export type StreamStatus = 'connecting' | 'live' | 'offline'
 export type ToWorker =
   | { kind: 'connect'; url: string }
   | { kind: 'subscribe'; screen: Screen }
-  | { kind: 'watchCandles'; pairId: string; interval: Interval }
-  | { kind: 'unwatchCandles' }
+  /** Every candle feed the page wants now; replaces the previous list. */
+  | { kind: 'watchSet'; streams: { pairId: string; interval: Interval }[] }
   /** Open a fresh socket, e.g. after signing in so alerts reach this tab. */
   | { kind: 'reconnect' }
 

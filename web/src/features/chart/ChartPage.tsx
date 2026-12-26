@@ -4,22 +4,41 @@ import ui from '../../components/ui.module.css'
 import { formatPct, formatPrice, formatVolume, splitPair } from '../../lib/format'
 import type { Interval } from '../../lib/protocol/Interval'
 import type { Row } from '../../lib/protocol/Row'
+import type { Screen } from '../../lib/protocol/Screen'
 import { navigate } from '../../lib/router'
 import { stream } from '../../lib/stream'
+import { showToast } from '../../lib/toast'
+import { useAccountStore } from '../account/store'
+import { useAlertsStore } from '../alerts/store'
 import { useScreenerStore } from '../screener/store'
 import styles from './Chart.module.css'
+import { ChartSettingsDialog } from './ChartSettingsDialog'
 import { ChartToolbar } from './ChartToolbar'
+import { CompareDialog } from './CompareDialog'
+import type { ChartController } from './chartController'
 import { DrawingStyleBar, NoteEditor } from './DrawingStyleBar'
 import { DrawingToolbar, TOOL_KEYS } from './DrawingToolbar'
 import type { Drawing } from './drawings/model'
 import type { Pt } from './drawings/shapes'
 import { IndicatorsDialog } from './IndicatorsDialog'
 import { Legend } from './Legend'
+import { MiniChart } from './MiniChart'
+import { ObjectList } from './ObjectList'
+import { ReplayBar, type ReplaySpeed } from './ReplayBar'
+import { ShortcutsDialog } from './ShortcutsDialog'
 import { SymbolPanel } from './SymbolPanel'
 import { useChartStore } from './store'
 import { startChartSync } from './sync'
-import { INTERVALS } from './types'
+import { INTERVALS, intervalSeconds, LAYOUTS } from './types'
 import { useChart } from './useChart'
+
+interface Replay {
+  picking: boolean
+  playing: boolean
+  speed: ReplaySpeed
+  /** Time of the last bar shown. */
+  at: number | null
+}
 
 interface Props {
   pairId: string
@@ -29,6 +48,7 @@ interface Props {
 export function ChartPage({ pairId, tf }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const page = useRef<HTMLDivElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
   const storedInterval = useChartStore((s) => s.interval)
   const interval = tf ?? storedInterval
   const openPair = useChartStore((s) => s.openPair)
@@ -41,6 +61,18 @@ export function ChartPage({ pairId, tf }: Props) {
   const [dialog, setDialog] = useState<{ focus: string | null } | null>(null)
   const [note, setNote] = useState<{ drawing: Drawing; at: Pt } | null>(null)
   const [panelOpen, setPanelOpen] = useState(true)
+  const [objectsOpen, setObjectsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [compareOpen, setCompareOpen] = useState(false)
+  const [replay, setReplay] = useState<Replay | null>(null)
+  const layout = useChartStore((s) => s.layout)
+  const setCell = useChartStore((s) => s.setCell)
+  const cellCount = LAYOUTS.find((l) => l.value === layout.mode)?.charts ?? 1
+  const minis = useRef<(ChartController | null)[]>([])
+  const registerMini = useCallback((i: number, c: ChartController | null) => {
+    minis.current[i] = c
+  }, [])
 
   // Settings and drawings follow the account while signed in.
   useEffect(() => startChartSync(), [])
@@ -66,6 +98,119 @@ export function ChartPage({ pairId, tf }: Props) {
 
   const onEditText = useCallback((drawing: Drawing, at: Pt) => setNote({ drawing, at }), [])
   const { ctrl, status, interaction } = useChart(box, pairId, interval, onEditText, reload)
+
+  // The other charts' crosshairs follow the main chart's.
+  useEffect(() => {
+    if (!ctrl) return
+    ctrl.onCrosshairTime(
+      layout.syncCrosshair && cellCount > 1
+        ? (time) => {
+            for (const m of minis.current) m?.showCrosshairAt(time)
+          }
+        : null,
+    )
+    return () => ctrl.onCrosshairTime(null)
+  }, [ctrl, layout.syncCrosshair, cellCount])
+
+  /** Swaps a cell with the main chart. */
+  const openCell = (i: number) => {
+    const cell = layout.cells[i]
+    if (!cell) return
+    setCell(i, { pairId: cell.pairId == null ? null : pairId, interval })
+    setStoreInterval(cell.interval)
+    navigate({ chart: cell.pairId ?? pairId, tf: cell.interval })
+  }
+
+  // A new coin or timeframe reloads the data, which ends any replay.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the chart's data changes
+  useEffect(() => setReplay(null), [pairId, interval, reload])
+
+  // Picking the replay start: the next press on the chart chooses the bar.
+  useEffect(() => {
+    const el = stage.current
+    if (!replay?.picking || !ctrl || !el) return
+    const onDown = (e: PointerEvent) => {
+      const rect = box.current?.getBoundingClientRect()
+      if (!rect || e.button !== 0) return
+      const x = e.clientX - rect.left
+      if (
+        x < 0 ||
+        x > ctrl.chart.paneSize(0).width ||
+        e.clientY - rect.top > ctrl.chart.paneSize(0).height
+      )
+        return
+      e.stopPropagation()
+      e.preventDefault()
+      const index = ctrl.indexAt(x)
+      if (index == null) return
+      ctrl.startReplay(index)
+      setReplay((r) => r && { ...r, picking: false, at: ctrl.replayBar?.time ?? null })
+    }
+    el.addEventListener('pointerdown', onDown, true)
+    return () => el.removeEventListener('pointerdown', onDown, true)
+  }, [replay?.picking, ctrl])
+
+  const stepReplay = useCallback(
+    (delta: number): boolean => {
+      if (!ctrl) return false
+      const more = ctrl.stepReplay(delta)
+      setReplay((r) => r && { ...r, at: ctrl.replayBar?.time ?? r.at })
+      return more
+    },
+    [ctrl],
+  )
+
+  // Playing: one bar per tick until the newest bar.
+  useEffect(() => {
+    if (!replay?.playing || replay.picking) return
+    const timer = setInterval(() => {
+      if (!stepReplay(1)) setReplay((r) => r && { ...r, playing: false })
+    }, 1000 / replay.speed)
+    return () => clearInterval(timer)
+  }, [replay?.playing, replay?.picking, replay?.speed, stepReplay])
+
+  const toggleReplay = useCallback(() => {
+    if (replay) {
+      ctrl?.stopReplay()
+      setReplay(null)
+    } else {
+      useChartStore.getState().setTool('cursor')
+      setReplay({ picking: true, playing: false, speed: 1, at: null })
+    }
+  }, [replay, ctrl])
+
+  const cloneDrawing = useCallback(
+    (d: Drawing) => useChartStore.getState().cloneDrawing(d.id, intervalSeconds(interval)),
+    [interval],
+  )
+
+  /** An alert for when the price crosses a level drawn on the chart. */
+  const alertAtLevel = async (d: Drawing) => {
+    const level = d.anchors[0]?.price
+    if (level == null) return
+    const account = useAccountStore.getState()
+    if (account.status !== 'signedIn') {
+      account.open('signIn', 'Sign in to get an alert when the price gets there.')
+      return
+    }
+    const price = row?.price ?? ctrl?.data[ctrl.data.length - 1]?.close
+    const above = price == null || level > price
+    const name = `${base}/${quote} ${above ? 'above' : 'below'} ${formatPrice(level)}`
+    const screen: Screen = {
+      conditions: [{ field: 'price', rule: { op: above ? 'gt' : 'lt', value: level } }],
+      quotes: [],
+      ids: [pairId],
+      exchanges: [],
+      sort: { field: 'price', dir: 'desc' },
+      limit: 10,
+    }
+    try {
+      await useAlertsStore.getState().create({ name, screen, onEnter: true, onLeave: false })
+      showToast(`Alert set: ${name}. It shows in the bell, and as a push if that is on.`)
+    } catch (err) {
+      showToast((err as Error).message)
+    }
+  }
 
   const changeInterval = (next: Interval) => {
     setStoreInterval(next)
@@ -102,10 +247,48 @@ export function ChartPage({ pairId, tf }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
-      if (dialog || note || target?.closest('input, select, textarea, [role="dialog"]')) return
+      if (
+        dialog ||
+        note ||
+        compareOpen ||
+        target?.closest('input, select, textarea, [role="dialog"]')
+      ) {
+        return
+      }
       const s = useChartStore.getState()
       const mod = e.metaKey || e.ctrlKey
+      if (e.key === '?') {
+        setShortcutsOpen(true)
+        return
+      }
+      if (e.key === 'R' && e.shiftKey && !mod) {
+        e.preventDefault()
+        toggleReplay()
+        return
+      }
+      if (replay && !replay.picking && !mod) {
+        if (e.key === ' ') {
+          e.preventDefault()
+          setReplay((r) => r && { ...r, playing: !r.playing })
+          return
+        }
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault()
+          stepReplay(e.key === 'ArrowRight' ? 1 : -1)
+          return
+        }
+      }
+      if (mod && e.key.toLowerCase() === 'd' && s.selectedId) {
+        e.preventDefault()
+        const d = s.drawings.find((x) => x.id === s.selectedId)
+        if (d) cloneDrawing(d)
+        return
+      }
       if (e.key === 'Escape') {
+        if (replay?.picking) {
+          setReplay(null)
+          return
+        }
         if (interaction.current?.cancel()) return
         if (s.tool !== 'cursor') s.setTool('cursor')
         else s.select(null)
@@ -128,7 +311,7 @@ export function ChartPage({ pairId, tf }: Props) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [dialog, note, interaction])
+  }, [dialog, note, compareOpen, interaction, replay, toggleReplay, stepReplay, cloneDrawing])
 
   const clearAll = () => {
     const s = useChartStore.getState()
@@ -202,52 +385,102 @@ export function ChartPage({ pairId, tf }: Props) {
         onTogglePanel={() => setPanelOpen((v) => !v)}
         panelOpen={panelOpen}
         onIntervalChange={changeInterval}
+        onReplay={toggleReplay}
+        replayOn={replay != null}
+        onSettings={() => setSettingsOpen(true)}
+        onShortcuts={() => setShortcutsOpen(true)}
+        onCompare={() => setCompareOpen(true)}
       />
 
-      <DrawingToolbar onClearAll={clearAll} />
+      <DrawingToolbar
+        onClearAll={clearAll}
+        onToggleObjects={() => setObjectsOpen((v) => !v)}
+        objectsOpen={objectsOpen}
+      />
 
-      <div className={styles.stage}>
-        <div
-          ref={box}
-          className={styles.chartBox}
-          aria-label={`${base}/${quote} ${intervalLabel} price chart`}
-          role="img"
-        />
-        <Legend
-          ctrl={ctrl}
-          title={`${base}/${quote} · ${intervalLabel} · ${exchange}`}
-          onEdit={(id) => setDialog({ focus: id })}
-        />
-        <DrawingStyleBar onEditText={(d) => setNote({ drawing: d, at: { x: 80, y: 80 } })} />
-        {note && (
-          <NoteEditor
-            drawing={note.drawing}
-            x={note.at.x}
-            y={note.at.y}
-            onDone={() => setNote(null)}
+      <div className={styles.stage} data-layout={layout.mode}>
+        <div ref={stage} className={styles.mainCell} data-picking={replay?.picking ?? false}>
+          <div
+            ref={box}
+            className={styles.chartBox}
+            aria-label={`${base}/${quote} ${intervalLabel} price chart`}
+            role="img"
           />
-        )}
-        {(status.loading || status.error) && (
-          <div className={styles.overlay} role="status">
-            {status.error ? (
-              <>
-                <p>Could not load the chart: {status.error}</p>
-                <button type="button" className={ui.button} onClick={() => setReload((n) => n + 1)}>
-                  Try again
-                </button>
-              </>
-            ) : (
-              <p>
-                Loading {base}/{quote}…
-              </p>
-            )}
-          </div>
-        )}
+          <Legend
+            ctrl={ctrl}
+            title={`${base}/${quote} · ${intervalLabel} · ${exchange}`}
+            onEdit={(id) => setDialog({ focus: id })}
+          />
+          <DrawingStyleBar
+            onEditText={(d) => setNote({ drawing: d, at: { x: 80, y: 80 } })}
+            onClone={cloneDrawing}
+            onAlert={(d) => void alertAtLevel(d)}
+          />
+          {objectsOpen && <ObjectList onClose={() => setObjectsOpen(false)} />}
+          {replay && (
+            <ReplayBar
+              picking={replay.picking}
+              playing={replay.playing}
+              speed={replay.speed}
+              at={replay.at}
+              onPlay={() => setReplay((r) => r && { ...r, playing: !r.playing })}
+              onStep={(delta) => {
+                setReplay((r) => r && { ...r, playing: false })
+                stepReplay(delta)
+              }}
+              onSpeed={(speed) => setReplay((r) => r && { ...r, speed })}
+              onExit={toggleReplay}
+            />
+          )}
+          {note && (
+            <NoteEditor
+              drawing={note.drawing}
+              x={note.at.x}
+              y={note.at.y}
+              onDone={() => setNote(null)}
+            />
+          )}
+          {(status.loading || status.error) && (
+            <div className={styles.overlay} role="status">
+              {status.error ? (
+                <>
+                  <p>Could not load the chart: {status.error}</p>
+                  <button
+                    type="button"
+                    className={ui.button}
+                    onClick={() => setReload((n) => n + 1)}
+                  >
+                    Try again
+                  </button>
+                </>
+              ) : (
+                <p>
+                  Loading {base}/{quote}…
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+        {layout.cells.slice(0, cellCount - 1).map((cell, i) => (
+          <MiniChart
+            // biome-ignore lint/suspicious/noArrayIndexKey: cells are positions in the layout
+            key={i}
+            index={i}
+            pairId={cell.pairId ?? pairId}
+            interval={cell.interval}
+            followsMain={cell.pairId == null}
+            onOpen={() => openCell(i)}
+            register={registerMini}
+          />
+        ))}
       </div>
 
       {panelOpen && <SymbolPanel current={pairId} onOpen={openSymbol} />}
 
       {dialog && <IndicatorsDialog focusId={dialog.focus} onClose={() => setDialog(null)} />}
+      {settingsOpen && <ChartSettingsDialog onClose={() => setSettingsOpen(false)} />}
+      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+      {compareOpen && <CompareDialog current={pairId} onClose={() => setCompareOpen(false)} />}
     </div>
   )
 }

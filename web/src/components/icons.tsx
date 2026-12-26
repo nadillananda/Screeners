@@ -118,6 +118,116 @@ export const icons = {
       <path d="M4.5 5h11M10 5v11M7.5 16h5" />
     </Icon>
   ),
+  arrow: (
+    <Icon>
+      <path d="M4.5 15.5l11-11" />
+      <path d="M9.5 4.5h6v6" />
+    </Icon>
+  ),
+  cross: (
+    <Icon>
+      <path d="M2.5 10h15M10 2.5v15" />
+      {dot(10, 10)}
+    </Icon>
+  ),
+  regression: (
+    <Icon>
+      <path d="M3 14.5l14-7" strokeDasharray="2 2" />
+      <path d="M3 11l14-7M3 18l14-7" />
+    </Icon>
+  ),
+  pitchfork: (
+    <Icon>
+      <path d="M3 10h6" />
+      <path d="M9 5v10" />
+      <path d="M9 5h8M9 10h8M9 15h8" />
+      {dot(3, 10)}
+    </Icon>
+  ),
+  ellipse: (
+    <Icon>
+      <ellipse cx="10" cy="10" rx="7" ry="5" />
+    </Icon>
+  ),
+  triangle: (
+    <Icon>
+      <path d="M10 4l7 12H3z" />
+    </Icon>
+  ),
+  fibext: (
+    <Icon>
+      <path d="M3 16l4-6 3 3" strokeDasharray="1.5 2" strokeWidth="1.2" />
+      <path d="M10 4h7M10 8h7M10 12h7" />
+    </Icon>
+  ),
+  avwap: (
+    <Icon>
+      <path d="M3 15c3-1 4-6 7-6s4 3 7 1" />
+      <path d="M3 17.5V12" />
+      {dot(3, 15)}
+    </Icon>
+  ),
+  pricelabel: (
+    <Icon>
+      <path d="M4 16l4-4" />
+      <rect x="8" y="5" width="9" height="6" rx="1.2" />
+      {dot(4, 16)}
+    </Icon>
+  ),
+  list: (
+    <Icon>
+      <path d="M7 5h10M7 10h10M7 15h10" />
+      {dot(3.5, 5)}
+      {dot(3.5, 10)}
+      {dot(3.5, 15)}
+    </Icon>
+  ),
+  replay: (
+    <Icon>
+      <path d="M4 10a6 6 0 116 6" />
+      <path d="M4 5v5h5" />
+    </Icon>
+  ),
+  play: (
+    <Icon>
+      <path d="M7 5l8 5-8 5z" fill="currentColor" />
+    </Icon>
+  ),
+  pause: (
+    <Icon>
+      <path d="M7 5v10M13 5v10" strokeWidth="2.2" />
+    </Icon>
+  ),
+  stepForward: (
+    <Icon>
+      <path d="M5 5l7 5-7 5z" fill="currentColor" />
+      <path d="M15 5v10" strokeWidth="2" />
+    </Icon>
+  ),
+  stepBack: (
+    <Icon>
+      <path d="M15 5l-7 5 7 5z" fill="currentColor" />
+      <path d="M5 5v10" strokeWidth="2" />
+    </Icon>
+  ),
+  layout: (
+    <Icon>
+      <rect x="3" y="3.5" width="14" height="13" rx="1.2" />
+      <path d="M10 3.5v13M3 10h14" />
+    </Icon>
+  ),
+  keyboard: (
+    <Icon>
+      <rect x="2.5" y="5" width="15" height="10" rx="1.5" />
+      <path d="M5.5 8h1M9.5 8h1M13.5 8h1M5.5 12h9" />
+    </Icon>
+  ),
+  flip: (
+    <Icon>
+      <path d="M10 2.5v15" strokeDasharray="1.5 2" strokeWidth="1.2" />
+      <path d="M7 6l-4 4 4 4M13 6l4 4-4 4" />
+    </Icon>
+  ),
   magnet: (
     <Icon>
       <path d="M5 4v6a5 5 0 0010 0V4" />

@@ -4,6 +4,21 @@
  */
 import type { Bar } from '../types'
 import {
+  aroon,
+  cmf,
+  dmi,
+  donchian,
+  hma,
+  keltner,
+  mfi,
+  pivots,
+  roc,
+  stochRsi,
+  supertrend,
+  vwma,
+  williamsR,
+} from './extra'
+import {
   atr,
   bollinger,
   cci,
@@ -34,13 +49,28 @@ export type IndicatorKind =
   | 'atr'
   | 'obv'
   | 'cci'
+  | 'hma'
+  | 'vwma'
+  | 'supertrend'
+  | 'keltner'
+  | 'donchian'
+  | 'pivots'
+  | 'vp'
+  | 'adx'
+  | 'stochrsi'
+  | 'mfi'
+  | 'willr'
+  | 'roc'
+  | 'aroon'
+  | 'cmf'
 
 export type Tone = 'up' | 'down'
 
 export interface Output {
   key: string
   label: string
-  style: 'line' | 'histogram' | 'dots'
+  /** `step` draws flat levels that jump between periods (pivots). */
+  style: 'line' | 'histogram' | 'dots' | 'step'
   color: string
   values: Series
   /** Per-bar up/down coloring, for volume and histograms. */
@@ -70,6 +100,8 @@ export interface IndicatorDef {
   params: ParamDef[]
   /** Reference lines drawn across the pane, e.g. RSI 30 and 70. */
   guides?: number[]
+  /** Drawn by the chart itself instead of from `compute` (volume profile). */
+  custom?: 'volumeProfile'
   label(p: Params): string
   compute(bars: readonly Bar[], p: Params, color: string): Output[]
 }
@@ -87,6 +119,7 @@ export interface IndicatorInstance {
 /** Line colors that read well on both themes. */
 export const PALETTE = ['#4c9dff', '#f5a524', '#c084fc', '#22c3c3', '#f472b6', '#a3e635']
 const SECOND = '#f5a524'
+const THIRD = '#c084fc'
 
 const period = (def: number, max = 500): ParamDef => ({
   key: 'period',
@@ -102,6 +135,31 @@ const tones = (values: Series): Tone[] => values.map((v) => ((v ?? 0) >= 0 ? 'up
 const n = (p: Params, key: string, fallback: number) => p[key] ?? fallback
 
 const VWAP_ANCHORS: VwapAnchor[] = ['day', 'week', 'month']
+
+const anchorParam = (label: string): ParamDef => ({
+  key: 'anchor',
+  label,
+  min: 0,
+  max: 2,
+  step: 1,
+  default: 0,
+  options: ['Day', 'Week', 'Month'],
+})
+
+const line = (
+  key: string,
+  label: string,
+  color: string,
+  values: Series,
+  faint = false,
+): Output => ({
+  key,
+  label,
+  style: 'line',
+  color,
+  values,
+  faint,
+})
 
 export const INDICATORS: Record<IndicatorKind, IndicatorDef> = {
   volume: {
@@ -352,6 +410,241 @@ export const INDICATORS: Record<IndicatorKind, IndicatorDef> = {
     compute: (bars, p, color) => [
       { key: 'cci', label: 'CCI', style: 'line', color, values: cci(bars, n(p, 'period', 20)) },
     ],
+  },
+  hma: {
+    kind: 'hma',
+    name: 'Hull moving average',
+    group: 'Trend',
+    description: 'A moving average built from weighted averages so it follows price closely.',
+    placement: 'overlay',
+    params: [period(21)],
+    label: (p) => `HMA ${n(p, 'period', 21)}`,
+    compute: (bars, p, color) => [line('hma', 'HMA', color, hma(closes(bars), n(p, 'period', 21)))],
+  },
+  vwma: {
+    kind: 'vwma',
+    name: 'Volume-weighted moving average',
+    group: 'Volume',
+    description: 'Average close where bars with more volume count more.',
+    placement: 'overlay',
+    params: [period(20)],
+    label: (p) => `VWMA ${n(p, 'period', 20)}`,
+    compute: (bars, p, color) => [line('vwma', 'VWMA', color, vwma(bars, n(p, 'period', 20)))],
+  },
+  supertrend: {
+    kind: 'supertrend',
+    name: 'SuperTrend',
+    group: 'Trend',
+    description:
+      'A trailing line under price in an uptrend and over it in a downtrend, based on ATR.',
+    placement: 'overlay',
+    params: [
+      { key: 'period', label: 'ATR length', min: 1, max: 200, step: 1, default: 10 },
+      { key: 'mult', label: 'Multiplier', min: 0.5, max: 10, step: 0.5, default: 3 },
+    ],
+    label: (p) => `SuperTrend ${n(p, 'period', 10)} ${n(p, 'mult', 3)}`,
+    compute: (bars, p, color) => {
+      const st = supertrend(bars, n(p, 'period', 10), n(p, 'mult', 3))
+      return [
+        {
+          key: 'supertrend',
+          label: 'ST',
+          style: 'line',
+          color,
+          values: st.line,
+          tones: st.up.map((u) => (u ? 'up' : 'down')),
+        },
+      ]
+    },
+  },
+  keltner: {
+    kind: 'keltner',
+    name: 'Keltner Channels',
+    group: 'Volatility',
+    description: 'An EMA with bands a multiple of the average true range away.',
+    placement: 'overlay',
+    params: [
+      period(20),
+      { key: 'mult', label: 'Multiplier', min: 0.5, max: 5, step: 0.5, default: 2 },
+      { key: 'atr', label: 'ATR length', min: 1, max: 200, step: 1, default: 10 },
+    ],
+    label: (p) => `KC ${n(p, 'period', 20)} ${n(p, 'mult', 2)}`,
+    compute: (bars, p, color) => {
+      const k = keltner(bars, n(p, 'period', 20), n(p, 'mult', 2), n(p, 'atr', 10))
+      return [
+        line('upper', 'Upper', color, k.upper, true),
+        line('mid', 'Basis', color, k.mid),
+        line('lower', 'Lower', color, k.lower, true),
+      ]
+    },
+  },
+  donchian: {
+    kind: 'donchian',
+    name: 'Donchian Channels',
+    group: 'Volatility',
+    description: 'The highest high and lowest low of the last N bars, and their midpoint.',
+    placement: 'overlay',
+    params: [period(20)],
+    label: (p) => `DC ${n(p, 'period', 20)}`,
+    compute: (bars, p, color) => {
+      const d = donchian(bars, n(p, 'period', 20))
+      return [
+        line('upper', 'Upper', color, d.upper),
+        line('mid', 'Basis', color, d.mid, true),
+        line('lower', 'Lower', color, d.lower),
+      ]
+    },
+  },
+  pivots: {
+    kind: 'pivots',
+    name: 'Pivot points',
+    group: 'Trend',
+    description:
+      'Floor-trader support and resistance levels from the previous day, week or month (UTC).',
+    placement: 'overlay',
+    params: [anchorParam('From the previous')],
+    label: (p) => `Pivots ${['D', 'W', 'M'][n(p, 'anchor', 0)] ?? 'D'}`,
+    compute: (bars, p, color) => {
+      const lv = pivots(bars, VWAP_ANCHORS[n(p, 'anchor', 0)] ?? 'day')
+      const step = (key: string, label: string, values: Series, faint = false): Output => ({
+        key,
+        label,
+        style: 'step',
+        color,
+        values,
+        faint,
+      })
+      return [
+        step('p', 'P', lv.p),
+        step('r1', 'R1', lv.r1),
+        step('s1', 'S1', lv.s1),
+        step('r2', 'R2', lv.r2, true),
+        step('s2', 'S2', lv.s2, true),
+        step('r3', 'R3', lv.r3, true),
+        step('s3', 'S3', lv.s3, true),
+      ]
+    },
+  },
+  vp: {
+    kind: 'vp',
+    name: 'Volume profile (visible range)',
+    group: 'Volume',
+    description:
+      'How much traded at each price in the bars on screen. The longest row is the point of control.',
+    placement: 'overlay',
+    custom: 'volumeProfile',
+    params: [
+      { key: 'rows', label: 'Rows', min: 8, max: 100, step: 1, default: 24 },
+      { key: 'value', label: 'Value area %', min: 50, max: 95, step: 5, default: 70 },
+    ],
+    label: (p) => `VP ${n(p, 'rows', 24)}`,
+    compute: () => [],
+  },
+  adx: {
+    kind: 'adx',
+    name: 'ADX and DMI',
+    group: 'Trend',
+    description:
+      'Trend strength (ADX) and direction (+DI above −DI means buyers lead). Above 25 is often called trending.',
+    placement: 'pane',
+    params: [
+      period(14, 200),
+      { key: 'smooth', label: 'ADX smoothing', min: 1, max: 100, step: 1, default: 14 },
+    ],
+    guides: [25],
+    label: (p) => `ADX ${n(p, 'period', 14)} ${n(p, 'smooth', 14)}`,
+    compute: (bars, p, color) => {
+      const d = dmi(bars, n(p, 'period', 14), n(p, 'smooth', 14))
+      return [
+        line('adx', 'ADX', color, d.adx),
+        line('plus', '+DI', SECOND, d.plus, true),
+        line('minus', '−DI', THIRD, d.minus, true),
+      ]
+    },
+  },
+  stochrsi: {
+    kind: 'stochrsi',
+    name: 'Stochastic RSI',
+    group: 'Momentum',
+    description: 'Where RSI sits within its own recent range, 0 to 100. Turns faster than RSI.',
+    placement: 'pane',
+    params: [
+      { key: 'rsi', label: 'RSI length', min: 2, max: 100, step: 1, default: 14 },
+      { key: 'period', label: 'Stoch length', min: 2, max: 100, step: 1, default: 14 },
+      { key: 'k', label: '%K smoothing', min: 1, max: 20, step: 1, default: 3 },
+      { key: 'd', label: '%D length', min: 1, max: 20, step: 1, default: 3 },
+    ],
+    guides: [20, 80],
+    label: (p) =>
+      `Stoch RSI ${n(p, 'rsi', 14)} ${n(p, 'period', 14)} ${n(p, 'k', 3)} ${n(p, 'd', 3)}`,
+    compute: (bars, p, color) => {
+      const s = stochRsi(
+        closes(bars),
+        n(p, 'rsi', 14),
+        n(p, 'period', 14),
+        n(p, 'k', 3),
+        n(p, 'd', 3),
+      )
+      return [line('k', '%K', color, s.k), line('d', '%D', SECOND, s.d)]
+    },
+  },
+  mfi: {
+    kind: 'mfi',
+    name: 'Money Flow Index',
+    group: 'Volume',
+    description: 'An RSI that weighs each move by its volume, 0 to 100.',
+    placement: 'pane',
+    params: [period(14, 200)],
+    guides: [20, 80],
+    label: (p) => `MFI ${n(p, 'period', 14)}`,
+    compute: (bars, p, color) => [line('mfi', 'MFI', color, mfi(bars, n(p, 'period', 14)))],
+  },
+  willr: {
+    kind: 'willr',
+    name: 'Williams %R',
+    group: 'Momentum',
+    description: 'How far the close is below the recent high, 0 to −100.',
+    placement: 'pane',
+    params: [period(14, 200)],
+    guides: [-20, -80],
+    label: (p) => `%R ${n(p, 'period', 14)}`,
+    compute: (bars, p, color) => [line('willr', '%R', color, williamsR(bars, n(p, 'period', 14)))],
+  },
+  roc: {
+    kind: 'roc',
+    name: 'Rate of change',
+    group: 'Momentum',
+    description: 'Percent change in the close from N bars ago.',
+    placement: 'pane',
+    params: [period(9, 200)],
+    guides: [0],
+    label: (p) => `ROC ${n(p, 'period', 9)}`,
+    compute: (bars, p, color) => [line('roc', 'ROC', color, roc(closes(bars), n(p, 'period', 9)))],
+  },
+  aroon: {
+    kind: 'aroon',
+    name: 'Aroon',
+    group: 'Trend',
+    description: 'How recently the high (up) and the low (down) of the last N bars were made.',
+    placement: 'pane',
+    params: [period(14, 200)],
+    guides: [50],
+    label: (p) => `Aroon ${n(p, 'period', 14)}`,
+    compute: (bars, p, color) => {
+      const a = aroon(bars, n(p, 'period', 14))
+      return [line('up', 'Up', color, a.up), line('down', 'Down', SECOND, a.down)]
+    },
+  },
+  cmf: {
+    kind: 'cmf',
+    name: 'Chaikin Money Flow',
+    group: 'Volume',
+    description: 'Share of volume that closed in the upper half of its bar, from −1 to 1.',
+    placement: 'pane',
+    params: [period(20, 200)],
+    guides: [0],
+    label: (p) => `CMF ${n(p, 'period', 20)}`,
+    compute: (bars, p, color) => [line('cmf', 'CMF', color, cmf(bars, n(p, 'period', 20)))],
   },
 }
 

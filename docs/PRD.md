@@ -52,9 +52,8 @@ Market data comes straight from public exchange APIs.
 
 - Order placement, exchange API keys or anything that touches user funds.
 - Stocks, forex or futures. Crypto spot only for now.
-- A full charting suite with drawing tools. We ship a basic price chart per
-  coin, nothing more.
-- Pine Script or any other scripting language.
+- Pine Script or any other scripting language. The chart has a large set
+  of built-in indicators and drawing tools instead (F6).
 - Social features (ideas, comments, follows).
 - Mobile native apps. The web app must work well on phones, which is enough.
 
@@ -189,32 +188,54 @@ can be opened, copied or deleted.
 ### F6. Coin chart (P1)
 
 Status: shipped. Built on Lightweight Charts with our own drawing layer
-(ADR 0007). Requirements from research note 0003.
+(ADR 0007). Requirements from research notes 0003 and 0005.
 
 - Clicking a row, pressing Enter on it, or a summary-strip link opens a
   full chart page at `?chart=<pair>&tf=<interval>`. Back returns to the
   screener. A side list shows the current screen and finds any pair.
 - Header: live price, 24h change, volume, RSI, watchlist star, and a "feed
   paused" tag when the exchange feed is down.
-- Timeframes 1m, 5m, 15m, 30m, 1h, 4h, 1D, 1W. Chart types: candles, hollow
-  candles, OHLC bars, line, area, Heikin Ashi. Scales: linear, log, percent.
-- Indicators with settings, visibility and removal from the legend:
-  volume, SMA, EMA, WMA, Bollinger Bands, VWAP, Parabolic SAR on the price
-  pane; RSI, MACD, Stochastic, ATR, OBV, CCI in their own panes. Defaults:
+- Timeframes 1m, 5m, 15m, 30m, 1h, 4h, 1D, 1W. Chart types: candles,
+  hollow candles, OHLC bars, Heikin Ashi, line, line with markers, step
+  line, area, baseline, columns. Scales: linear, log, percent, indexed to
+  100, and flipped.
+- Indicators with settings, visibility and removal from the legend
+  (research notes 0003 and 0005). Price pane: volume, SMA, EMA, WMA, Hull
+  MA, VWMA, Bollinger Bands, Keltner, Donchian, VWAP, Parabolic SAR,
+  SuperTrend, pivot points, volume profile of the visible range. Own
+  panes: RSI, Stochastic RSI, MACD, Stochastic, ADX/DMI, Aroon, ATR, OBV,
+  MFI, Chaikin Money Flow, CCI, Williams %R, rate of change. Defaults:
   volume, EMA 20, EMA 50.
-- Drawing tools: trend line, ray, extended line, horizontal line, horizontal
-  ray, vertical line, parallel channel, rectangle, Fibonacci retracement,
-  measure, long position, short position, text note.
+- Drawing tools, grouped in fly-out menus: trend line, ray, extended line,
+  arrow, horizontal line, horizontal ray, vertical line, cross line,
+  parallel channel, regression channel, pitchfork, rectangle, ellipse,
+  triangle, Fibonacci retracement and extension, measure, long and short
+  position, anchored VWAP, text note, price label.
 - Drawing workflow: click-click or press-drag-release to place, magnet
   snapping to OHLC, select, move and resize with handles, color and width,
-  lock one or all, hide all, remove all, undo and redo. Drawings are stored
-  per coin as (bar time, price) and appear on every timeframe.
+  duplicate, lock one or all, hide one or all, a list of every drawing,
+  remove all, undo and redo. Drawings are stored per coin as (bar time,
+  price) and appear on every timeframe.
+- A horizontal line, cross line or price label can become a price alert
+  (F9) with one click.
+- Replay: pick a past bar, then step or play forward at 1 to 10 bars a
+  second; leaving it returns to the live chart.
+- Display settings: time zone (local or UTC), grid, crosshair snapping,
+  last price line, countdown to the bar close, symbol watermark.
+- Compare: up to three coins drawn over the chart, with the scale in
+  percent while they are shown.
+- Layouts: one chart, two side by side, two stacked, or four. The other
+  charts follow the main coin on their own timeframes, or show any coin;
+  their crosshairs follow the main chart, and any of them can be swapped
+  in as the main chart. Phones show the main chart only.
 - Live candles while the chart is open; older history loads on scroll; gaps
   reload after a reconnect. The chart can be saved as a PNG and shown full
   screen.
 - Keyboard: Esc cancels or deselects, Delete removes, Ctrl or Cmd+Z undoes,
-  Shift+Ctrl or Cmd+Z redoes, T H R F M N pick common tools. Arrow keys move
-  between table rows.
+  Shift+Ctrl or Cmd+Z redoes, Ctrl or Cmd+D duplicates, twelve letter keys
+  pick tools, Shift+R starts a replay (Space plays, arrows step), `?` lists
+  every shortcut. Arrow keys move between table rows.
+- Not yet: bar-count chart types such as Renko, and Ichimoku (note 0005).
 
 ### F7. Watchlists (P1)
 
@@ -397,7 +418,9 @@ Binary MessagePack frames. JSON text frames are accepted in development
 builds for debugging.
 
 Client to server: `subscribe { screen }`, `unsubscribe`,
-`watch_candles { pair_id, interval }`, `unwatch_candles`, `ping`. A screen
+`watch_candles { pair_id, interval }`, `watch_candles_set { streams }` (up
+to 8 feeds at once, for layouts and compare lines), `unwatch_candles`,
+`ping`. A screen
 can include watchlist `ids` and a `search` text.
 
 Server to client: `snapshot { seq, total, rows }` on subscribe,

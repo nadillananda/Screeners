@@ -10,9 +10,21 @@ import {
   PALETTE,
   type Params,
 } from './indicators/registry'
-import type { ChartType, ScaleMode } from './types'
+import {
+  type ChartLayout,
+  type ChartSettings,
+  type ChartType,
+  DEFAULT_LAYOUT,
+  DEFAULT_SETTINGS,
+  type LayoutCell,
+  type ScaleMode,
+} from './types'
 
 const PREFS_KEY = 'screeners.chart.prefs'
+/** Most pairs drawn over a chart at once. */
+export const MAX_COMPARES = 3
+/** Colors for compared pairs, apart from the indicator palette's first ones. */
+export const COMPARE_COLORS = ['#f472b6', '#22c3c3', '#a3e635']
 const drawingsKey = (pairId: string) => `screeners.drawings.${pairId}`
 const HISTORY_LIMIT = 100
 
@@ -20,15 +32,22 @@ export interface Prefs {
   interval: Interval
   chartType: ChartType
   scaleMode: ScaleMode
+  /** Price scale upside down. */
+  invertScale: boolean
   indicators: IndicatorInstance[]
   magnet: boolean
   style: { color: string; width: number }
+  settings: ChartSettings
+  /** Pair ids drawn over every chart for comparison. */
+  compares: string[]
+  layout: ChartLayout
 }
 
 const DEFAULT_PREFS: Prefs = {
   interval: '1h',
   chartType: 'candles',
   scaleMode: 'normal',
+  invertScale: false,
   indicators: [
     { id: 'vol', kind: 'volume', params: {}, color: PALETTE[0] as string, visible: true },
     {
@@ -48,6 +67,9 @@ const DEFAULT_PREFS: Prefs = {
   ],
   magnet: false,
   style: { color: DRAWING_COLORS[0] as string, width: 2 },
+  settings: DEFAULT_SETTINGS,
+  compares: [],
+  layout: DEFAULT_LAYOUT,
 }
 
 export interface ChartState extends Prefs {
@@ -64,6 +86,12 @@ export interface ChartState extends Prefs {
   setInterval: (interval: Interval) => void
   setChartType: (type: ChartType) => void
   setScaleMode: (mode: ScaleMode) => void
+  toggleInvert: () => void
+  setLayout: (patch: Partial<ChartLayout>) => void
+  setCell: (index: number, patch: Partial<LayoutCell>) => void
+  addCompare: (pairId: string) => void
+  removeCompare: (pairId: string) => void
+  setSettings: (patch: Partial<ChartSettings>) => void
   addIndicator: (kind: IndicatorKind) => void
   updateIndicator: (
     id: string,
@@ -78,6 +106,8 @@ export interface ChartState extends Prefs {
   addDrawing: (d: Drawing) => void
   updateDrawing: (d: Drawing) => void
   removeDrawing: (id: string) => void
+  /** Copies a drawing a few bars to the right and selects the copy. */
+  cloneDrawing: (id: string, stepSeconds: number) => void
   clearDrawings: () => void
   /** Prefs from the account. Already checked by the caller. */
   applyPrefs: (prefs: Partial<Prefs>) => void
@@ -101,6 +131,8 @@ export const useChartStore = create<ChartState>()((set, get) => {
   return {
     ...DEFAULT_PREFS,
     ...load<Partial<Prefs>>(PREFS_KEY, {}),
+    settings: { ...DEFAULT_SETTINGS, ...load<Partial<Prefs>>(PREFS_KEY, {}).settings },
+    layout: { ...DEFAULT_LAYOUT, ...load<Partial<Prefs>>(PREFS_KEY, {}).layout },
     pairId: null,
     tool: 'cursor',
     hidden: false,
@@ -124,6 +156,23 @@ export const useChartStore = create<ChartState>()((set, get) => {
     setInterval: (interval) => set({ interval }),
     setChartType: (chartType) => set({ chartType }),
     setScaleMode: (scaleMode) => set({ scaleMode }),
+    toggleInvert: () => set((s) => ({ invertScale: !s.invertScale })),
+    setLayout: (patch) => set((s) => ({ layout: { ...s.layout, ...patch } })),
+    setCell: (index, patch) =>
+      set((s) => ({
+        layout: {
+          ...s.layout,
+          cells: s.layout.cells.map((c, i) => (i === index ? { ...c, ...patch } : c)),
+        },
+      })),
+    addCompare: (pairId) =>
+      set((s) =>
+        s.compares.includes(pairId) || s.compares.length >= MAX_COMPARES
+          ? s
+          : { compares: [...s.compares, pairId] },
+      ),
+    removeCompare: (pairId) => set((s) => ({ compares: s.compares.filter((p) => p !== pairId) })),
+    setSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
     addIndicator: (kind) =>
       set((s) => {
         const used = new Set(s.indicators.map((i) => i.color))
@@ -169,6 +218,18 @@ export const useChartStore = create<ChartState>()((set, get) => {
         get().drawings.filter((d) => d.id !== id),
         { selectedId: null },
       ),
+    cloneDrawing: (id, stepSeconds) => {
+      const d = get().drawings.find((x) => x.id === id)
+      if (!d) return
+      const copy: Drawing = {
+        ...d,
+        id: newId(),
+        locked: false,
+        hidden: false,
+        anchors: d.anchors.map((a) => ({ time: a.time + 5 * stepSeconds, price: a.price })),
+      }
+      commit([...get().drawings, copy], { selectedId: copy.id })
+    },
     clearDrawings: () => commit([], { selectedId: null }),
     applyPrefs: (prefs) => set(prefs),
     replaceDrawings: (pairId, drawings) => {
@@ -201,9 +262,13 @@ export function prefsOf(s: ChartState): Prefs {
     interval: s.interval,
     chartType: s.chartType,
     scaleMode: s.scaleMode,
+    invertScale: s.invertScale,
     indicators: s.indicators,
     magnet: s.magnet,
     style: s.style,
+    settings: s.settings,
+    compares: s.compares,
+    layout: s.layout,
   }
 }
 
@@ -212,9 +277,13 @@ export function prefsChanged(s: ChartState, prev: ChartState): boolean {
     s.interval !== prev.interval ||
     s.chartType !== prev.chartType ||
     s.scaleMode !== prev.scaleMode ||
+    s.invertScale !== prev.invertScale ||
     s.indicators !== prev.indicators ||
     s.magnet !== prev.magnet ||
-    s.style !== prev.style
+    s.style !== prev.style ||
+    s.settings !== prev.settings ||
+    s.compares !== prev.compares ||
+    s.layout !== prev.layout
   )
 }
 

@@ -5,8 +5,19 @@ import styles from './Chart.module.css'
 import { DRAWING_COLORS, type Drawing, toolInfo } from './drawings/model'
 import { useChartStore } from './store'
 
-/** Floating controls for the selected drawing: color, width, lock, delete. */
-export function DrawingStyleBar({ onEditText }: { onEditText: (d: Drawing) => void }) {
+/** Tools whose single anchor is a price level an alert can watch. */
+export const PRICE_LEVELS: ReadonlySet<string> = new Set(['hline', 'hray', 'cross', 'pricelabel'])
+
+/** Floating controls for the selected drawing: color, width, lock, copy, alert, delete. */
+export function DrawingStyleBar({
+  onEditText,
+  onClone,
+  onAlert,
+}: {
+  onEditText: (d: Drawing) => void
+  onClone: (d: Drawing) => void
+  onAlert: (d: Drawing) => void
+}) {
   const selected = useChartStore((s) => s.drawings.find((d) => d.id === s.selectedId))
   const setStyle = useChartStore((s) => s.setStyle)
   const updateDrawing = useChartStore((s) => s.updateDrawing)
@@ -52,6 +63,26 @@ export function DrawingStyleBar({ onEditText }: { onEditText: (d: Drawing) => vo
           Edit text
         </button>
       )}
+      {PRICE_LEVELS.has(selected.kind) && (
+        <button
+          type="button"
+          className={ui.button}
+          title="Get an alert when the price crosses this level"
+          onClick={() => onAlert(selected)}
+        >
+          {icons.bell}
+          <span className={styles.hideSmall}>Alert</span>
+        </button>
+      )}
+      <button
+        type="button"
+        className={ui.iconButton}
+        aria-label="Duplicate drawing"
+        title="Duplicate (Ctrl+D)"
+        onClick={() => onClone(selected)}
+      >
+        {icons.copy}
+      </button>
       <button
         type="button"
         className={ui.iconButton}

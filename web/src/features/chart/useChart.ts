@@ -1,5 +1,8 @@
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { fetchCandles } from '../../lib/api'
+import { exchangeName } from '../../lib/exchanges'
+import { splitPair } from '../../lib/format'
+import type { Exchange } from '../../lib/protocol/Exchange'
 import type { Interval } from '../../lib/protocol/Interval'
 import { stream } from '../../lib/stream'
 import { useThemeVersion } from '../../lib/theme'
@@ -8,8 +11,8 @@ import { readChartTheme } from './chartTheme'
 import { DrawingInteraction } from './drawings/interaction'
 import type { Drawing } from './drawings/model'
 import type { Pt } from './drawings/shapes'
-import { useChartStore } from './store'
-import { intervalSeconds, toBar } from './types'
+import { COMPARE_COLORS, useChartStore } from './store'
+import { INTERVALS, intervalSeconds, toBar } from './types'
 
 const PAGE = 500
 
@@ -76,6 +79,8 @@ export function useChart(
         interaction.current?.setSeries(ctrl.series)
       }
       if (!prev || s.scaleMode !== prev.scaleMode) ctrl.setScaleMode(s.scaleMode)
+      if (!prev || s.invertScale !== prev.invertScale) ctrl.setInvert(s.invertScale)
+      if (!prev || s.settings !== prev.settings) ctrl.setSettings(s.settings)
       if (!prev || s.indicators !== prev.indicators) ctrl.setIndicators(s.indicators)
       if (!prev || s.drawings !== prev.drawings) ctrl.layer.setDrawings(s.drawings)
       if (!prev || s.hidden !== prev.hidden) ctrl.layer.setHidden(s.hidden)
@@ -83,7 +88,8 @@ export function useChart(
         ctrl.layer.selectedId = s.selectedId
         ctrl.layer.refresh()
       }
-      if (prev && s.tool !== prev.tool && s.tool === 'cursor') interaction.current?.cancel()
+      // Picking another tool drops a drawing that is still being placed.
+      if (prev && s.tool !== prev.tool) interaction.current?.cancel()
     }
     apply()
     return useChartStore.subscribe((s, prev) => apply(s, prev))
@@ -92,6 +98,34 @@ export function useChart(
   useEffect(() => {
     if (ctrl && themeVersion > 0) ctrl.setTheme(readChartTheme())
   }, [ctrl, themeVersion])
+
+  // Pairs compared on the chart: their history, then live candles.
+  const compares = useChartStore((s) => s.compares)
+  const compareKey = compares.filter((p) => p !== pairId).join(',')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` re-runs this on purpose
+  useEffect(() => {
+    if (!ctrl) return
+    const ac = new AbortController()
+    const wanted = compareKey ? compareKey.split(',') : []
+    for (const id of ctrl.comparing) if (!wanted.includes(id)) ctrl.removeCompare(id)
+    const releases = wanted.map((id, i) => {
+      const color = COMPARE_COLORS[i % COMPARE_COLORS.length] as string
+      fetchCandles(id, interval, { limit: PAGE, signal: ac.signal })
+        .then(({ candles }) => ctrl.setCompare(id, candles.map(toBar), color))
+        .catch(() => {})
+      return stream.watch(id, interval)
+    })
+    const off = stream.on('candle', (e) => {
+      if (e.interval === interval && wanted.includes(e.pairId)) {
+        ctrl.upsertCompare(e.pairId, toBar(e.candle))
+      }
+    })
+    return () => {
+      ac.abort()
+      off()
+      for (const release of releases) release()
+    }
+  }, [ctrl, compareKey, interval, reload])
 
   // Data: history, older pages, live candles and resync after gaps.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` re-runs this on purpose
@@ -103,6 +137,9 @@ export function useChart(
     let loadingOlder = false
     let exhausted = false
     setStatus({ loading: true, error: null })
+    const { base, quote, exchange } = splitPair(pairId)
+    const label = INTERVALS.find((i) => i.value === interval)?.label ?? interval
+    ctrl.setWatermark([`${base}/${quote}`, `${label} · ${exchangeName(exchange as Exchange)}`])
 
     fetchCandles(pairId, interval, { limit: PAGE, signal: ac.signal })
       .then(({ candles }) => {
@@ -137,7 +174,7 @@ export function useChart(
         })
     })
 
-    stream.watchCandles(pairId, interval)
+    const release = stream.watch(pairId, interval)
     const offCandle = stream.on('candle', (e) => {
       if (e.pairId === pairId && e.interval === interval) ctrl.upsert(toBar(e.candle))
     })
@@ -154,7 +191,7 @@ export function useChart(
       ac.abort()
       offCandle()
       offResync()
-      stream.unwatchCandles()
+      release()
     }
   }, [ctrl, pairId, interval, reload])
 
