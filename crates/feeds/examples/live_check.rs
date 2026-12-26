@@ -11,11 +11,11 @@
 //! restrictions are reported but do not fail the run: CI machines sit in
 //! regions that some exchanges refuse.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use screeners_core::{Exchange, Interval, MarketEvent};
+use screeners_core::{Exchange, Interval, MarketEvent, Pair};
 use screeners_feeds::hub::{HubEvent, KlineHub};
 use screeners_feeds::spot::SpotConfig;
 use screeners_feeds::{ErrorChain, FeedError, Venue, VenueConfig};
@@ -103,12 +103,6 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
         Ok(Err(err)) => return (classify(&err), details),
         Err(_) => return (Verdict::Blocked("timed out listing pairs".into()), details),
     };
-    // The busiest BTC pair: USD where it exists (Coinbase, Kraken), else USDT.
-    let btc = ["USD", "USDT"]
-        .iter()
-        .find_map(|quote| pairs.iter().find(|p| p.base == "BTC" && p.quote == *quote))
-        .or_else(|| pairs.first())
-        .cloned();
     let _ = writeln!(details, "pairs: {}", pairs.len());
 
     // 2. The whole feed for a short while.
@@ -121,11 +115,15 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
     };
     let feed = tokio::spawn(venue.clone().run(spot, tx));
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut volumes: HashMap<String, f64> = HashMap::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(FEED_SECONDS);
     while let Ok(Some(event)) = tokio::time::timeout_at(deadline, rx.recv()).await {
         let kind = match event {
             MarketEvent::Listing(_) => "listing",
-            MarketEvent::Ticker { .. } => "ticker",
+            MarketEvent::Ticker { pair_id, ticker } => {
+                volumes.insert(pair_id, ticker.quote_volume_24h);
+                "ticker"
+            }
             MarketEvent::Candle { closed: true, .. } => "closed candle",
             MarketEvent::Candle { .. } => "live candle",
             MarketEvent::Backfill { .. } => "backfill",
@@ -142,7 +140,15 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
         }
     }
 
-    // 3. History paging and a chart stream on one pair.
+    // 3. History paging and a chart stream on the busiest BTC pair, so a
+    // quiet market does not look like a broken stream.
+    let volume = |p: &&Pair| volumes.get(&p.id()).copied().unwrap_or(0.0);
+    let btc = pairs
+        .iter()
+        .filter(|p| p.base == "BTC")
+        .max_by(|a, b| volume(a).total_cmp(&volume(b)))
+        .or_else(|| pairs.first())
+        .cloned();
     let Some(pair) = btc else { return (Verdict::Ok, details) };
     match venue.candles(&pair.native, Interval::H1, 100, None).await {
         Ok(recent) if !recent.is_empty() => {
