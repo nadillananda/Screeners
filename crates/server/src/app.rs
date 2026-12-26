@@ -20,7 +20,8 @@ use crate::auth::Auth;
 use crate::candles::Charts;
 use crate::config::Config;
 use crate::net::{self, ConnLimiter, RateLimiter};
-use crate::routes::{alerts, auth, candles, health, market, me, screens, stream};
+use crate::push::Push;
+use crate::routes::{alerts, auth, candles, health, market, me, push, screens, stream};
 
 /// Synced drawings for one coin are the largest bodies.
 const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -39,6 +40,8 @@ pub struct AppState {
     pub auth: Option<Arc<Auth>>,
     /// Alert engine. `None` without a database.
     pub alerts: Option<Arc<Alerts>>,
+    /// Web Push delivery. `None` without a database.
+    pub push: Option<Arc<Push>>,
     pub api_limiter: Arc<RateLimiter>,
     pub auth_limiter: Arc<RateLimiter>,
     pub ws_limiter: Arc<ConnLimiter>,
@@ -52,11 +55,13 @@ impl AppState {
         charts: Option<Arc<Charts>>,
         auth: Option<Arc<Auth>>,
         alerts: Option<Arc<Alerts>>,
+        push: Option<Arc<Push>>,
     ) -> Self {
         Self {
             charts,
             auth,
             alerts,
+            push,
             auth_limiter: Arc::new(RateLimiter::new(AUTH_PER_MINUTE, Duration::from_secs(60))),
             api_limiter: Arc::new(RateLimiter::new(
                 cfg.api_requests_per_minute,
@@ -90,6 +95,10 @@ pub fn router(state: AppState) -> Router {
         .route("/me/alerts", get(alerts::list).post(alerts::create))
         .route("/me/alerts/events", get(alerts::events))
         .route("/me/alerts/{id}", axum::routing::patch(alerts::update).delete(alerts::delete))
+        .route("/push/key", get(push::key))
+        .route("/me/push", get(push::list).post(push::add).delete(push::remove_endpoint))
+        .route("/me/push/test", post(push::test))
+        .route("/me/push/{id}", axum::routing::delete(push::remove))
         .layer(middleware::from_fn_with_state(state.clone(), net::same_origin_writes))
         .layer(middleware::from_fn_with_state(state.clone(), net::rate_limit))
         // JSON only. Kept off `/ws` so the upgrade response is never wrapped.

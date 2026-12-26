@@ -18,6 +18,8 @@ front, the Rust server, and PostgreSQL with TimescaleDB.
    - Caddy serves that host and gets its TLS certificate.
    - Passkeys are bound to that host name, so changing the domain later
      means users have to make new passkeys.
+   - Web Push needs it to be https, and uses it as the contact address for
+     push services unless `VAPID_SUBJECT` is set.
    - Links in webhook payloads point there, and API writes and `/ws` are
      accepted from that origin.
 

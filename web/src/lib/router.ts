@@ -57,6 +57,14 @@ export function hrefFor(route: Partial<Route>): string {
   return q ? `?${q}` : window.location.pathname
 }
 
+/** Opens a same-site path such as `/?chart=binance:BTC-USDT`. */
+export function openPath(path: string): void {
+  const url = new URL(path, window.location.origin)
+  if (url.origin !== window.location.origin) return
+  window.history.pushState(null, '', url.search || url.pathname)
+  window.dispatchEvent(new Event(EVENT))
+}
+
 export function navigate(route: Partial<Route>, opts: { replace?: boolean } = {}): void {
   const href = hrefFor(route)
   if (opts.replace) window.history.replaceState(null, '', href)

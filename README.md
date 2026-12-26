@@ -59,8 +59,8 @@ full chart with indicators and drawing tools. Everything updates live.
 
 - Turn any screen with a filter into an alert: get told when a coin starts
   or stops matching it
-- Alerts show up live in every open tab, with an optional desktop
-  notification while the tab is in the background
+- Alerts show up live in every open tab, and with Web Push on your phone or
+  desktop even when Screeners is closed (needs https or localhost)
 - Optional webhook per alert, signed with HMAC-SHA256, to feed your own bot
 
 **Use it comfortably**

@@ -37,8 +37,11 @@ per-IP limits, bounded screen work, non-root distroless containers,
 
 Accounts use passkeys only, so there are no passwords to steal. Session
 tokens are stored as SHA-256 hashes, and every state-changing request must
-come from the site's own origin. Alert webhooks only reach public https
-addresses, checked after DNS resolution and pinned for the request. See
-[ADR 0010](docs/adr/0010-passkey-accounts.md) and
-[ADR 0011](docs/adr/0011-alerts-and-webhooks.md). Reports about bypassing
+come from the site's own origin. Alert webhooks and Web Push requests only
+reach public https addresses, checked after DNS resolution and pinned for
+the request. Push messages are encrypted for each browser, and a browser's
+push subscription ends with its sign-in session. See
+[ADR 0010](docs/adr/0010-passkey-accounts.md),
+[ADR 0011](docs/adr/0011-alerts-and-webhooks.md) and
+[ADR 0015](docs/adr/0015-web-push.md). Reports about bypassing
 any of these are especially welcome.

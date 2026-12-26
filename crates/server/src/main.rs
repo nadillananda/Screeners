@@ -8,6 +8,8 @@ mod candles;
 mod config;
 mod error;
 mod net;
+mod outbound;
+mod push;
 mod routes;
 mod telemetry;
 mod webhooks;
@@ -27,6 +29,7 @@ use crate::app::AppState;
 use crate::auth::Auth;
 use crate::candles::Charts;
 use crate::config::Config;
+use crate::push::Push;
 
 /// Room for bursts such as the first ticker arrays on connect.
 const EVENT_BUFFER: usize = 32_768;
@@ -84,18 +87,24 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(engine.run(events_rx));
 
     let charts = (!venues.is_empty()).then(|| Arc::new(Charts::new(&venues, store.clone())));
-    let (auth, alerts) = match &store {
+    let (auth, alerts, push) = match &store {
         Some(store) => {
             let auth =
                 Auth::new(&cfg.public_url).context("setting up passkeys (check PUBLIC_URL)")?;
             tokio::spawn(sweep_sessions(store.clone()));
-            let alerts = Alerts::spawn(store.clone(), snapshots.clone(), cfg.link(""));
-            (Some(Arc::new(auth)), Some(alerts))
+            let push =
+                Push::load(store, cfg.vapid_private_key.as_deref(), cfg.vapid_subject.clone())
+                    .await
+                    .context("setting up Web Push (check VAPID_PRIVATE_KEY)")?;
+            let push = Arc::new(push);
+            let alerts =
+                Alerts::spawn(store.clone(), snapshots.clone(), cfg.link(""), Arc::clone(&push));
+            (Some(Arc::new(auth)), Some(alerts), Some(push))
         }
-        None => (None, None),
+        None => (None, None, None),
     };
     let bind = cfg.bind;
-    let router = app::router(AppState::new(cfg, snapshots, store, charts, auth, alerts));
+    let router = app::router(AppState::new(cfg, snapshots, store, charts, auth, alerts, push));
     let listener =
         tokio::net::TcpListener::bind(bind).await.with_context(|| format!("binding {bind}"))?;
     tracing::info!(%bind, "listening");

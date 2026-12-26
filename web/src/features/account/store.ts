@@ -5,6 +5,7 @@
 import { create } from 'zustand'
 import { ApiError, account, auth, fetchMe, type Me } from '../../lib/api'
 import { createPasskey, deviceLabel, getPasskey } from '../../lib/passkeys'
+import { disablePush } from '../../lib/push'
 import { stream } from '../../lib/stream'
 
 /** `off` means the server runs without a database, so there are no accounts. */
@@ -82,6 +83,8 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     deleteAccount: async () => {
       await account.remove()
       signedOut()
+      // The server already forgot this browser; drop its subscription too.
+      void disablePush().catch(() => {})
     },
     rename: async (displayName) => {
       set({ me: await account.rename(displayName) })

@@ -9,9 +9,10 @@
 //!   does not fire for every coin already in the screen.
 //! - A coin that re-enters within `COOLDOWN` is not reported again, which
 //!   keeps a coin hovering at a filter's edge from flooding the user.
-//! - Events are stored, pushed to the user's open tabs, and posted to the
-//!   alert's webhook if it has one. Webhooks run in their own tasks so a
-//!   slow endpoint never holds up the checks.
+//! - Events are stored, sent to the user's open tabs, sent with Web Push to
+//!   the user's devices (unless the alert turns that off), and posted to the
+//!   alert's webhook if it has one. Push and webhooks run in their own tasks
+//!   so a slow endpoint never holds up the checks.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -25,6 +26,7 @@ use tokio::sync::{Notify, Semaphore, broadcast, watch};
 use tokio::time::Instant;
 use uuid::Uuid;
 
+use crate::push::{Push, alert_notification};
 use crate::webhooks;
 
 const CHECK_EVERY: Duration = Duration::from_secs(5);
@@ -49,6 +51,7 @@ pub struct Alerts {
     reload: Notify,
     /// `PUBLIC_URL` origin, for links in webhook payloads.
     site: String,
+    push: Arc<Push>,
 }
 
 impl Alerts {
@@ -56,9 +59,10 @@ impl Alerts {
         store: Store,
         snapshots: watch::Receiver<Arc<Snapshot>>,
         site: String,
+        push: Arc<Push>,
     ) -> Arc<Self> {
         let (events, _) = broadcast::channel(1024);
-        let alerts = Arc::new(Self { events, reload: Notify::new(), site });
+        let alerts = Arc::new(Self { events, reload: Notify::new(), site, push });
         tokio::spawn(run(Arc::clone(&alerts), store, snapshots));
         alerts
     }
@@ -203,13 +207,27 @@ async fn deliver(
         tracing::warn!(err = %ErrorChain(&err), "storing alert events failed");
     }
     let mut hooks: HashMap<usize, Vec<AlertEvent>> = HashMap::new();
+    let mut pushes: HashMap<usize, Vec<AlertEvent>> = HashMap::new();
     for (i, event) in events {
         let alert = &tracked[i].alert;
         // Nobody listening is fine; the event is stored.
         let _ = alerts.events.send(UserEvent { user_id: alert.user_id, event: event.clone() });
+        if alert.push {
+            pushes.entry(i).or_default().push(event.clone());
+        }
         if alert.webhook_url.is_some() && !alert.webhook_paused() {
             hooks.entry(i).or_default().push(event);
         }
+    }
+    for (i, batch) in pushes {
+        let alert = &tracked[i].alert;
+        let Some(note) = alert_notification(&alert.screen_name, &alert.screen_slug, &batch) else {
+            continue;
+        };
+        let (user_id, store, push) = (alert.user_id, store.clone(), Arc::clone(&alerts.push));
+        tokio::spawn(async move {
+            push.send_to_user(&store, user_id, &note).await;
+        });
     }
     for (i, batch) in hooks {
         let alert = &tracked[i].alert;
@@ -307,6 +325,7 @@ mod tests {
             on_enter: true,
             on_leave,
             active: true,
+            push: true,
             webhook_url: None,
             webhook_secret: None,
             webhook_failures: 0,

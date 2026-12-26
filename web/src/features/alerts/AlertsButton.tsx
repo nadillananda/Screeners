@@ -2,8 +2,9 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { Dialog } from '../../components/Dialog'
 import { icons } from '../../components/icons'
 import ui from '../../components/ui.module.css'
-import type { AlertEventInfo, AlertInfo } from '../../lib/api'
+import { type AlertEventInfo, type AlertInfo, pushApi } from '../../lib/api'
 import { formatPrice, timeAgo } from '../../lib/format'
+import { currentBlocker, disablePush, enablePush } from '../../lib/push'
 import { navigate } from '../../lib/router'
 import { showToast } from '../../lib/toast'
 import { useAccountStore } from '../account/store'
@@ -71,7 +72,7 @@ function AlertsPanel({ onClose }: { onClose: () => void }) {
 
       {tab === 'recent' ? (
         <>
-          <DesktopToggle />
+          <NotifySettings />
           {!loaded ? (
             <p className={styles.empty}>Loading…</p>
           ) : events.length === 0 ? (
@@ -125,6 +126,112 @@ function EventItem({ event, onChart }: { event: AlertEventInfo; onChart: () => v
         Chart
       </button>
     </li>
+  )
+}
+
+/**
+ * Web Push when the browser and server support it, so alerts arrive with
+ * Screeners closed. Otherwise notifications from an open tab only.
+ */
+function NotifySettings() {
+  const userId = useAccountStore((s) => s.me?.id ?? null)
+  const push = useAlertsStore((s) => s.push)
+  const setPush = useAlertsStore((s) => s.setPush)
+  const [server, setServer] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const blocker = currentBlocker()
+
+  useEffect(() => {
+    // Push needs the server's database; without it there is no key.
+    pushApi
+      .key()
+      .then(() => setServer(true))
+      .catch(() => setServer(false))
+  }, [])
+
+  if (blocker === 'unsupported' || server === false) return <DesktopToggle />
+  if (blocker === 'insecure') {
+    return (
+      <div className={styles.desktop}>
+        <span className={styles.hint}>
+          Notifications need the site on https (or localhost). Ask whoever runs this server to set
+          PUBLIC_URL to an https address.
+        </span>
+      </div>
+    )
+  }
+
+  const run = async (job: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await job()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const turnOn = () =>
+    run(async () => {
+      if (!userId) return
+      await enablePush(userId)
+      setPush('on')
+      showToast('Push is on in this browser. Alerts arrive even with Screeners closed.')
+    })
+  const turnOff = () =>
+    run(async () => {
+      await disablePush()
+      setPush('off')
+    })
+  const test = () =>
+    run(async () => {
+      const { sent, failed } = await pushApi.test()
+      showToast(
+        sent > 0
+          ? `Test sent to ${sent} ${sent === 1 ? 'browser' : 'browsers'}${failed ? `, ${failed} failed` : ''}.`
+          : 'No browser got the test. Turn push on first.',
+      )
+    })
+
+  return (
+    <div className={styles.desktop}>
+      <span>Push notifications in this browser, even with Screeners closed</span>
+      {blocker === 'denied' ? (
+        <span className={styles.hint}>Blocked in this browser's site settings</span>
+      ) : push === 'on' ? (
+        <span className={styles.inline}>
+          <button type="button" className={ui.button} disabled={busy} onClick={test}>
+            Send a test
+          </button>
+          <button
+            type="button"
+            className={ui.button}
+            aria-pressed="true"
+            title="Turn push off in this browser"
+            disabled={busy}
+            onClick={turnOff}
+          >
+            On
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className={ui.button}
+          disabled={busy || push === 'unknown' || server == null}
+          onClick={turnOn}
+        >
+          {busy ? 'Turning on…' : 'Turn on'}
+        </button>
+      )}
+      {error && (
+        <p role="alert" className={styles.error}>
+          {error}
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -227,6 +334,14 @@ function AlertCard({ alert, onOpen }: { alert: AlertInfo; onOpen: () => void }) 
             onChange={(e) => run(() => update(alert.id, { on_leave: e.target.checked }))}
           />
           When a coin stops matching
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={alert.push}
+            onChange={(e) => run(() => update(alert.id, { push: e.target.checked }))}
+          />
+          Push to my browsers with push on
         </label>
       </div>
 

@@ -42,8 +42,8 @@ services:
       TRUST_PROXY: "true"
       LOG_FORMAT: json
       RUST_LOG: ${RUST_LOG:-info}
-      # The address people open. Passkeys, webhook links and the origin
-      # check all use it. Set it to your https URL in production.
+      # The address people open. Passkeys, Web Push, webhook links and the
+      # origin check all use it. Set it to your https URL in production.
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${WEB_PORT:-8080}}
       EXCHANGES: ${EXCHANGES:-binance}
       QUOTE_ASSETS: ${QUOTE_ASSETS:-USDT,USDC,USD}
