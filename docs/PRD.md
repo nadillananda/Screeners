@@ -222,6 +222,12 @@ Status: shipped. Built on Lightweight Charts with our own drawing layer
   second; leaving it returns to the live chart.
 - Display settings: time zone (local or UTC), grid, crosshair snapping,
   last price line, countdown to the bar close, symbol watermark.
+- Compare: up to three coins drawn over the chart, with the scale in
+  percent while they are shown.
+- Layouts: one chart, two side by side, two stacked, or four. The other
+  charts follow the main coin on their own timeframes, or show any coin;
+  their crosshairs follow the main chart, and any of them can be swapped
+  in as the main chart. Phones show the main chart only.
 - Live candles while the chart is open; older history loads on scroll; gaps
   reload after a reconnect. The chart can be saved as a PNG and shown full
   screen.
@@ -229,9 +235,7 @@ Status: shipped. Built on Lightweight Charts with our own drawing layer
   Shift+Ctrl or Cmd+Z redoes, Ctrl or Cmd+D duplicates, twelve letter keys
   pick tools, Shift+R starts a replay (Space plays, arrows step), `?` lists
   every shortcut. Arrow keys move between table rows.
-- Not yet: several charts at once and compare overlays (they need more than
-  one candle feed per browser), bar-count chart types such as Renko, and
-  Ichimoku (note 0005).
+- Not yet: bar-count chart types such as Renko, and Ichimoku (note 0005).
 
 ### F7. Watchlists (P1)
 
@@ -414,7 +418,9 @@ Binary MessagePack frames. JSON text frames are accepted in development
 builds for debugging.
 
 Client to server: `subscribe { screen }`, `unsubscribe`,
-`watch_candles { pair_id, interval }`, `unwatch_candles`, `ping`. A screen
+`watch_candles { pair_id, interval }`, `watch_candles_set { streams }` (up
+to 8 feeds at once, for layouts and compare lines), `unwatch_candles`,
+`ping`. A screen
 can include watchlist `ids` and a `search` text.
 
 Server to client: `snapshot { seq, total, rows }` on subscribe,

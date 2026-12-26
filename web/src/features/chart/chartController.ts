@@ -426,6 +426,9 @@ export class ChartController {
 
   destroy(): void {
     this.watermark?.detach()
+    // Stop watching the container's size first; a resize landing after
+    // `remove` would touch disposed canvases.
+    this.chart.applyOptions({ autoSize: false })
     this.chart.remove()
   }
 

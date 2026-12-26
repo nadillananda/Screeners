@@ -33,14 +33,11 @@ its public definition and gets our own design.
 | Replay | Pick a past bar, then play the chart forward bar by bar | None | Replay with step back and forward, play and pause, and 1 to 10 bars a second |
 | Display settings | Time zone, grid, crosshair snapping, last price line, countdown to the bar close, symbol watermark | Fixed | All of these, saved with the chart settings |
 | Keyboard | Letter keys for tools, a shortcut list | Six tool keys | Twelve tool keys, replay keys, and a list on `?` |
-| Layouts | Several charts side by side with synced symbol, time and crosshair | One chart | Not yet |
-| Compare | Another symbol drawn over the chart in percent | None | Not yet |
+| Layouts | Several charts side by side with synced symbol, time and crosshair | One chart | One, two side by side, two stacked or four; the others follow the main coin on their own timeframes or show any coin, and their crosshairs follow the main chart |
+| Compare | Another symbol drawn over the chart in percent | None | Up to three coins drawn over the chart; the scale switches to percent while they are shown |
 
 ## What we did not build, and why
 
-- **Several charts at once and compare overlays.** Both need the live
-  stream to carry more than one candle feed per browser. That is a
-  protocol change on its own; it is the next chart task.
 - **Renko, Kagi, point and figure, line break.** These draw a new box only
   when price moves far enough, so their bars do not line up with time.
   Drawings here are stored by bar time, and they would land in the wrong
@@ -65,8 +62,8 @@ its public definition and gets our own design.
   one coin and one price condition, entering only. **Done.**
 - R4. Replay never changes stored data or drawings; leaving it shows the live
   chart again. **Done.**
-- R5. Multi-chart layouts and compare overlays are next, after the stream
-  can carry several candle feeds.
+- R5. Multi-chart layouts and compare lines share one connection: the
+  browser asks for every feed it needs in one message (ADR 0016). **Done.**
 
 ## Links
 

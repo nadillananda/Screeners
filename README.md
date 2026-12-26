@@ -48,6 +48,8 @@ full chart with indicators and drawing tools. Everything updates live.
   channel, a pitchfork, shapes, Fibonacci retracement and extension,
   measures, long and short positions, anchored VWAP, notes and price labels
 - Turn a horizontal line into a price alert with one click
+- Compare up to three coins on one chart, or show two or four charts at once
+  (other timeframes of the same coin, or other coins) with linked crosshairs
 - Replay: pick a past bar and play the chart forward to practice reading it
 - Magnet snapping, undo and redo, duplicate, lock and hide, a list of every
   drawing, and drawings saved per coin
