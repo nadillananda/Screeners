@@ -210,6 +210,12 @@ export const icons = {
       <path d="M5 5v10" strokeWidth="2" />
     </Icon>
   ),
+  layout: (
+    <Icon>
+      <rect x="3" y="3.5" width="14" height="13" rx="1.2" />
+      <path d="M10 3.5v13M3 10h14" />
+    </Icon>
+  ),
   keyboard: (
     <Icon>
       <rect x="2.5" y="5" width="15" height="10" rx="1.5" />

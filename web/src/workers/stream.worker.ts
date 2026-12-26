@@ -22,7 +22,7 @@ const scope = self as unknown as Worker
 let url: string | null = null
 let socket: WebSocket | null = null
 let screen: Screen | null = null
-let watch: { pairId: string; interval: Interval } | null = null
+let watches: { pairId: string; interval: Interval }[] = []
 let attempt = 0
 let openedBefore = false
 let dirty = false
@@ -36,8 +36,11 @@ function send(msg: ClientMessage): void {
   if (socket?.readyState === WebSocket.OPEN) socket.send(encode(msg, { ignoreUndefined: true }))
 }
 
-function sendWatch(): void {
-  if (watch) send({ type: 'watch_candles', pair_id: watch.pairId, interval: watch.interval })
+function sendWatches(): void {
+  send({
+    type: 'watch_candles_set',
+    streams: watches.map((w) => ({ pair_id: w.pairId, interval: w.interval })),
+  })
 }
 
 function handle(msg: ServerMessage): void {
@@ -86,9 +89,9 @@ function connect(): void {
     attempt = 0
     post({ kind: 'status', status: 'live' })
     if (screen) send({ type: 'subscribe', screen })
-    sendWatch()
+    if (watches.length > 0) sendWatches()
     // Candles may have been missed while we were away.
-    if (openedBefore && watch) post({ kind: 'resync', ...watch })
+    if (openedBefore) for (const w of watches) post({ kind: 'resync', ...w })
     openedBefore = true
   }
 
@@ -123,13 +126,9 @@ scope.addEventListener('message', (event: MessageEvent<ToWorker>) => {
       dirty = true
       send({ type: 'subscribe', screen })
       break
-    case 'watchCandles':
-      watch = { pairId: msg.pairId, interval: msg.interval }
-      sendWatch()
-      break
-    case 'unwatchCandles':
-      watch = null
-      send({ type: 'unwatch_candles' })
+    case 'watchSet':
+      watches = msg.streams
+      sendWatches()
       break
     case 'reconnect': {
       // Detach first so the old socket's close does not schedule a retry.

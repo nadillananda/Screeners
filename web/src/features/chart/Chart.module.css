@@ -176,10 +176,95 @@
 
 .stage {
   grid-area: stage;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  gap: 1px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--border);
+}
+
+.stage[data-layout="2h"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.stage[data-layout="2v"] {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.stage[data-layout="4"] {
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+}
+
+.mainCell {
   position: relative;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  background: var(--bg);
+}
+
+.miniCell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.miniHead {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: 2px var(--space-2);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+
+.miniSymbol {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: 2px var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.miniSymbol:hover {
+  background: var(--bg-hover);
+}
+
+.miniSymbol small {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.miniInterval {
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--text-xs);
+}
+
+.miniBody {
+  position: relative;
+  min-height: 0;
+}
+
+.miniStatus {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 
 .chartBox {
@@ -441,6 +526,28 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+}
+
+.compareHint {
+  margin: 0 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.compareList {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.compareList li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--text-sm);
 }
 
 .replayBar {
@@ -862,5 +969,14 @@
     bottom: 34px;
     left: 8px;
     overflow-x: auto;
+  }
+
+  /* Phones show the main chart only, whatever layout was picked elsewhere. */
+  .stage[data-layout] {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .miniCell {
+    display: none;
   }
 }

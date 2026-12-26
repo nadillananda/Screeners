@@ -53,6 +53,14 @@ export interface LegendData {
   previousClose: number | null
   /** Indicator id -> values for the hovered bar, in output order. */
   values: Map<string, (number | null)[]>
+  /** Compared pair id -> its close at the hovered bar. */
+  compares: Map<string, number | null>
+}
+
+/** Another coin drawn over the chart for comparison. */
+interface CompareLine {
+  series: ISeriesApi<SeriesType>
+  bars: Bar[]
 }
 
 interface IndicatorView {
@@ -81,6 +89,7 @@ export class ChartController {
   private views = new Map<string, IndicatorView>()
   private instances: IndicatorInstance[] = []
   private legendListener: ((d: LegendData) => void) | null = null
+  private crosshairListener: ((time: number | null) => void) | null = null
   private olderListener: (() => void) | null = null
   private hoverIndex: number | null = null
   /** Index of the last bar shown while replaying; `null` when live. */
@@ -88,6 +97,7 @@ export class ChartController {
   private readonly countdown = new Countdown()
   private watermark: ITextWatermarkPluginApi<Time> | null = null
   private watermarkLines: string[] = []
+  private compares = new Map<string, CompareLine>()
 
   constructor(
     container: HTMLElement,
@@ -150,6 +160,33 @@ export class ChartController {
     this.olderListener = fn
   }
 
+  /** Called with the bar time under the crosshair, or `null` when it leaves. */
+  onCrosshairTime(fn: ((time: number | null) => void) | null): void {
+    this.crosshairListener = fn
+  }
+
+  /** Puts the crosshair on the bar that contains `time` (another chart's). */
+  showCrosshairAt(time: number | null): void {
+    const bars = this.shown()
+    if (time == null || bars.length === 0) {
+      this.chart.clearCrosshairPosition()
+      return
+    }
+    let lo = 0
+    let hi = bars.length - 1
+    if (time < (bars[0] as Bar).time) {
+      this.chart.clearCrosshairPosition()
+      return
+    }
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if ((bars[mid] as Bar).time <= time) lo = mid
+      else hi = mid - 1
+    }
+    const bar = bars[lo] as Bar
+    this.chart.setCrosshairPosition(bar.close, bar.time as UTCTimestamp, this.main)
+  }
+
   /** Replaces all data, e.g. after switching symbol or timeframe. */
   setData(bars: Bar[], stepSeconds: number): void {
     this.bars = bars
@@ -158,6 +195,7 @@ export class ChartController {
     this.syncAxis()
     this.applyPriceFormat()
     this.main.setData(this.mainData())
+    for (const line of this.compares.values()) line.series.setData(this.compareData(line))
     this.renderIndicators(true)
     const n = bars.length
     this.chart.timeScale().setVisibleLogicalRange({
@@ -223,7 +261,57 @@ export class ChartController {
   /** Applies to the price pane only; indicator panes always stay linear. */
   setScaleMode(mode: ScaleMode): void {
     this.scaleMode = mode
-    this.chart.priceScale('right', 0).applyOptions({ mode: SCALE_MODES[mode], autoScale: true })
+    this.applyScaleMode()
+  }
+
+  /**
+   * Draws another pair over the chart. While any are shown the price scale
+   * is in percent, so lines with different prices can be compared.
+   */
+  setCompare(pairId: string, bars: Bar[], color: string): void {
+    let line = this.compares.get(pairId)
+    if (!line) {
+      const series = this.chart.addSeries(
+        LineSeries,
+        { color, lineWidth: 2, priceLineVisible: false, lastValueVisible: true },
+        0,
+      )
+      line = { series, bars: [] }
+      this.compares.set(pairId, line)
+    }
+    line.series.applyOptions({ color })
+    line.bars = bars
+    line.series.setData(this.compareData(line))
+    this.applyScaleMode()
+    this.emitLegend()
+  }
+
+  /** A live candle for a compared pair. */
+  upsertCompare(pairId: string, bar: Bar): void {
+    const line = this.compares.get(pairId)
+    if (!line) return
+    const last = line.bars[line.bars.length - 1]
+    if (last && bar.time < last.time) return
+    if (last && bar.time === last.time) line.bars[line.bars.length - 1] = bar
+    else line.bars.push(bar)
+    if (this.cut != null) return
+    // Only bars the main chart also has, so the time axis stays the main one.
+    if (this.bars.some((b) => b.time === bar.time)) {
+      line.series.update({ time: bar.time as UTCTimestamp, value: bar.close })
+    }
+  }
+
+  removeCompare(pairId: string): void {
+    const line = this.compares.get(pairId)
+    if (!line) return
+    this.chart.removeSeries(line.series)
+    this.compares.delete(pairId)
+    this.applyScaleMode()
+    this.emitLegend()
+  }
+
+  get comparing(): string[] {
+    return [...this.compares.keys()]
   }
 
   setInvert(invert: boolean): void {
@@ -348,7 +436,22 @@ export class ChartController {
     return this.cut == null ? this.bars : this.bars.slice(0, this.cut + 1)
   }
 
+  private compareData(line: CompareLine) {
+    const times = new Set(this.shown().map((b) => b.time))
+    return line.bars
+      .filter((b) => times.has(b.time))
+      .map((b) => ({ time: b.time as UTCTimestamp, value: b.close }))
+  }
+
+  private applyScaleMode(): void {
+    const mode = this.compares.size > 0 ? PriceScaleMode.Percentage : SCALE_MODES[this.scaleMode]
+    this.chart
+      .priceScale('right', 0)
+      .applyOptions({ mode, autoScale: true, invertScale: this.invert })
+  }
+
   private refreshShown(): void {
+    for (const line of this.compares.values()) line.series.setData(this.compareData(line))
     this.main.setData(this.mainData())
     this.renderIndicators(true)
     this.syncCountdown()
@@ -567,9 +670,7 @@ export class ChartController {
     panes[0]?.setStretchFactor(3)
     for (const p of panes.slice(1)) p.setStretchFactor(1)
     // New panes can pick up the price pane's scale mode; pin it back.
-    this.chart
-      .priceScale('right', 0)
-      .applyOptions({ mode: SCALE_MODES[this.scaleMode], invertScale: this.invert })
+    this.applyScaleMode()
     this.renderIndicators(true)
     this.syncWatermark()
   }
@@ -664,6 +765,9 @@ export class ChartController {
   private onCrosshair(p: MouseEventParams<Time>): void {
     this.hoverIndex = p.logical == null || p.time == null ? null : Math.round(p.logical)
     this.emitLegend()
+    // Only moves made by a person, not ones set from another chart.
+    if (p.sourceEvent) this.crosshairListener?.(p.time == null ? null : (p.time as number))
+    else if (p.time == null) this.crosshairListener?.(null)
   }
 
   private emitLegend(): void {
@@ -678,10 +782,16 @@ export class ChartController {
         view.outputs.map((o) => o.values[index] ?? null),
       )
     }
+    const time = bars[index]?.time
+    const compares = new Map<string, number | null>()
+    for (const [id, line] of this.compares) {
+      compares.set(id, line.bars.find((b) => b.time === time)?.close ?? null)
+    }
     this.legendListener({
       bar: bars[index] ?? null,
       previousClose: bars[index - 1]?.close ?? null,
       values,
+      compares,
     })
   }
 }

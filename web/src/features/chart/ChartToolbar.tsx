@@ -4,7 +4,7 @@ import ui from '../../components/ui.module.css'
 import type { Interval } from '../../lib/protocol/Interval'
 import styles from './Chart.module.css'
 import { useChartStore } from './store'
-import { CHART_TYPES, INTERVALS, type ScaleMode } from './types'
+import { CHART_TYPES, INTERVALS, LAYOUTS, type ScaleMode } from './types'
 
 interface Props {
   onIndicators: () => void
@@ -19,6 +19,7 @@ interface Props {
   replayOn: boolean
   onSettings: () => void
   onShortcuts: () => void
+  onCompare: () => void
 }
 
 const SCALES: { value: ScaleMode; label: string; title: string }[] = [
@@ -41,6 +42,8 @@ export function ChartToolbar(p: Props) {
   const chartType = useChartStore((s) => s.chartType)
   const scaleMode = useChartStore((s) => s.scaleMode)
   const invertScale = useChartStore((s) => s.invertScale)
+  const layout = useChartStore((s) => s.layout)
+  const setLayout = useChartStore((s) => s.setLayout)
   const toggleInvert = useChartStore((s) => s.toggleInvert)
   const canUndo = useChartStore((s) => s.past.length > 0)
   const canRedo = useChartStore((s) => s.future.length > 0)
@@ -102,6 +105,16 @@ export function ChartToolbar(p: Props) {
         <span>Indicators</span>
       </button>
 
+      <button
+        type="button"
+        className={ui.button}
+        title="Draw another coin over this chart, in percent"
+        onClick={p.onCompare}
+      >
+        {icons.plus}
+        <span className={styles.hideSmall}>Compare</span>
+      </button>
+
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset breaks inline flex layout in Chrome; role="group" is valid ARIA */}
       <div role="group" className={ui.segmented} aria-label="Price scale">
         {SCALES.map((s) => (
@@ -127,6 +140,50 @@ export function ChartToolbar(p: Props) {
       >
         {icons.flip}
       </button>
+
+      <Menu
+        label="Layout"
+        trigger={(t) => (
+          <button
+            type="button"
+            className={`${ui.button} ${styles.hideSmall}`}
+            title="Show several charts at once"
+            {...t}
+          >
+            {icons.layout}
+            <span>Layout</span>
+          </button>
+        )}
+      >
+        {(close) => (
+          <>
+            {LAYOUTS.map((l) => (
+              <button
+                key={l.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={layout.mode === l.value}
+                className={ui.menuItem}
+                onClick={() => {
+                  setLayout({ mode: l.value })
+                  close()
+                }}
+              >
+                {l.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={layout.syncCrosshair}
+              className={ui.menuItem}
+              onClick={() => setLayout({ syncCrosshair: !layout.syncCrosshair })}
+            >
+              {layout.syncCrosshair ? '✓ ' : ''}Move crosshairs together
+            </button>
+          </>
+        )}
+      </Menu>
 
       <button
         type="button"

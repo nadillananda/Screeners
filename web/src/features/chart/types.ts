@@ -23,6 +23,41 @@ export type ChartType =
   | 'columns'
 export type ScaleMode = 'normal' | 'log' | 'percent' | 'indexed'
 
+/** How many charts the chart page shows, and how they are arranged. */
+export type LayoutMode = '1' | '2h' | '2v' | '4'
+
+/** A chart next to the main one: its own timeframe, and its own coin or the main one's. */
+export interface LayoutCell {
+  /** `null` follows the main chart's coin. */
+  pairId: string | null
+  interval: Interval
+}
+
+export interface ChartLayout {
+  mode: LayoutMode
+  /** The charts after the main one, in order. */
+  cells: LayoutCell[]
+  /** Move the other charts' crosshair with the main chart's. */
+  syncCrosshair: boolean
+}
+
+export const LAYOUTS: readonly { value: LayoutMode; label: string; charts: number }[] = [
+  { value: '1', label: 'One chart', charts: 1 },
+  { value: '2h', label: 'Two side by side', charts: 2 },
+  { value: '2v', label: 'Two stacked', charts: 2 },
+  { value: '4', label: 'Four in a grid', charts: 4 },
+]
+
+export const DEFAULT_LAYOUT: ChartLayout = {
+  mode: '1',
+  cells: [
+    { pairId: null, interval: '4h' },
+    { pairId: null, interval: '1d' },
+    { pairId: null, interval: '15m' },
+  ],
+  syncCrosshair: true,
+}
+
 /** Display settings for the chart, kept with the other chart preferences. */
 export interface ChartSettings {
   /** Axis and legend times: the viewer's zone or UTC. */

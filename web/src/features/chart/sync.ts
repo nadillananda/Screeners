@@ -9,13 +9,17 @@ import { makeSaver, type Saver } from '../account/saver'
 import { useAccountStore } from '../account/store'
 import { type Drawing, TOOLS, type ToolKind } from './drawings/model'
 import { cleanParams, INDICATORS, type IndicatorKind } from './indicators/registry'
-import { type Prefs, prefsChanged, prefsOf, useChartStore } from './store'
+import { MAX_COMPARES, type Prefs, prefsChanged, prefsOf, useChartStore } from './store'
 import {
   CHART_TYPES,
+  type ChartLayout,
   type ChartSettings,
   type ChartType,
+  DEFAULT_LAYOUT,
   DEFAULT_SETTINGS,
   INTERVALS,
+  LAYOUTS,
+  type LayoutMode,
   SCALE_MODES,
   type ScaleMode,
 } from './types'
@@ -42,6 +46,12 @@ export function cleanPrefs(raw: unknown): Partial<Prefs> {
   if (typeof raw.invertScale === 'boolean') out.invertScale = raw.invertScale
   if (typeof raw.magnet === 'boolean') out.magnet = raw.magnet
   if (isObject(raw.settings)) out.settings = cleanSettings(raw.settings)
+  if (isObject(raw.layout)) out.layout = cleanLayout(raw.layout)
+  if (Array.isArray(raw.compares)) {
+    out.compares = raw.compares
+      .filter((p): p is string => typeof p === 'string' && PAIR_ID.test(p))
+      .slice(0, MAX_COMPARES)
+  }
   if (isObject(raw.style) && COLOR.test(String(raw.style.color)) && isNum(raw.style.width)) {
     out.style = {
       color: String(raw.style.color),
@@ -65,6 +75,23 @@ export function cleanPrefs(raw: unknown): Partial<Prefs> {
       })
   }
   return out
+}
+
+const PAIR_ID = /^[a-z]+:[A-Za-z0-9.]+-[A-Za-z0-9.]+$/
+
+function cleanLayout(raw: Record<string, unknown>): ChartLayout {
+  const mode = LAYOUTS.some((l) => l.value === raw.mode) ? (raw.mode as LayoutMode) : '1'
+  const cells = DEFAULT_LAYOUT.cells.map((fallback, i) => {
+    const c = Array.isArray(raw.cells) ? raw.cells[i] : null
+    if (!isObject(c)) return fallback
+    return {
+      pairId: typeof c.pairId === 'string' && PAIR_ID.test(c.pairId) ? c.pairId : null,
+      interval: INTERVALS.some((x) => x.value === c.interval)
+        ? (c.interval as Interval)
+        : fallback.interval,
+    }
+  })
+  return { mode, cells, syncCrosshair: raw.syncCrosshair !== false }
 }
 
 function cleanSettings(raw: Record<string, unknown>): ChartSettings {

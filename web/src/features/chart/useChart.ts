@@ -11,7 +11,7 @@ import { readChartTheme } from './chartTheme'
 import { DrawingInteraction } from './drawings/interaction'
 import type { Drawing } from './drawings/model'
 import type { Pt } from './drawings/shapes'
-import { useChartStore } from './store'
+import { COMPARE_COLORS, useChartStore } from './store'
 import { INTERVALS, intervalSeconds, toBar } from './types'
 
 const PAGE = 500
@@ -99,6 +99,34 @@ export function useChart(
     if (ctrl && themeVersion > 0) ctrl.setTheme(readChartTheme())
   }, [ctrl, themeVersion])
 
+  // Pairs compared on the chart: their history, then live candles.
+  const compares = useChartStore((s) => s.compares)
+  const compareKey = compares.filter((p) => p !== pairId).join(',')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` re-runs this on purpose
+  useEffect(() => {
+    if (!ctrl) return
+    const ac = new AbortController()
+    const wanted = compareKey ? compareKey.split(',') : []
+    for (const id of ctrl.comparing) if (!wanted.includes(id)) ctrl.removeCompare(id)
+    const releases = wanted.map((id, i) => {
+      const color = COMPARE_COLORS[i % COMPARE_COLORS.length] as string
+      fetchCandles(id, interval, { limit: PAGE, signal: ac.signal })
+        .then(({ candles }) => ctrl.setCompare(id, candles.map(toBar), color))
+        .catch(() => {})
+      return stream.watch(id, interval)
+    })
+    const off = stream.on('candle', (e) => {
+      if (e.interval === interval && wanted.includes(e.pairId)) {
+        ctrl.upsertCompare(e.pairId, toBar(e.candle))
+      }
+    })
+    return () => {
+      ac.abort()
+      off()
+      for (const release of releases) release()
+    }
+  }, [ctrl, compareKey, interval, reload])
+
   // Data: history, older pages, live candles and resync after gaps.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` re-runs this on purpose
   useEffect(() => {
@@ -146,7 +174,7 @@ export function useChart(
         })
     })
 
-    stream.watchCandles(pairId, interval)
+    const release = stream.watch(pairId, interval)
     const offCandle = stream.on('candle', (e) => {
       if (e.pairId === pairId && e.interval === interval) ctrl.upsert(toBar(e.candle))
     })
@@ -163,7 +191,7 @@ export function useChart(
       ac.abort()
       offCandle()
       offResync()
-      stream.unwatchCandles()
+      release()
     }
   }, [ctrl, pairId, interval, reload])
 

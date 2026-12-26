@@ -7,6 +7,7 @@
 //! keeps the latest value, so a slow client skips intermediate snapshots
 //! instead of building up a backlog.
 
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,7 +17,9 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use screeners_core::{ClientMessage, ErrorCode, Interval, MarketSummary, ServerMessage};
+use screeners_core::{
+    CandleStream, ClientMessage, ErrorCode, MAX_CANDLE_STREAMS, MarketSummary, ServerMessage,
+};
 use screeners_engine::{ScreenView, Snapshot};
 use screeners_feeds::hub::{HubEvent, KlineWatch};
 use tokio::sync::broadcast::error::RecvError;
@@ -64,20 +67,21 @@ pub async fn upgrade(
         .on_upgrade(move |socket| run(socket, session, guard))
 }
 
-/// The chart a client has open.
+/// One live candle feed the client follows.
 struct Chart {
-    pair_id: String,
-    interval: Interval,
+    stream: CandleStream,
     watch: Option<KlineWatch>,
-    /// Version of the pair's row the client has: `updated_at` and stale flag.
-    sent_row: Option<(i64, bool)>,
 }
 
 struct Session {
     snapshots: watch::Receiver<Arc<Snapshot>>,
     charts: Option<Arc<Charts>>,
     view: Option<ScreenView>,
-    chart: Option<Chart>,
+    /// Candle feeds for the charts and compare lines the client has open.
+    open: Vec<Chart>,
+    /// Version of each charted pair's row the client has: `updated_at` and
+    /// the stale flag.
+    sent_rows: HashMap<String, (i64, bool)>,
     summary: Option<(Instant, MarketSummary)>,
     /// The signed-in user and the alert feed, if any.
     alerts: Option<(Uuid, broadcast::Receiver<UserEvent>)>,
@@ -85,7 +89,15 @@ struct Session {
 
 impl Session {
     fn new(snapshots: watch::Receiver<Arc<Snapshot>>, charts: Option<Arc<Charts>>) -> Self {
-        Self { snapshots, charts, view: None, chart: None, summary: None, alerts: None }
+        Self {
+            snapshots,
+            charts,
+            view: None,
+            open: Vec::new(),
+            sent_rows: HashMap::new(),
+            summary: None,
+            alerts: None,
+        }
     }
 
     async fn on_client(&mut self, parsed: Option<ClientMessage>) -> Vec<ServerMessage> {
@@ -106,34 +118,56 @@ impl Session {
                 self.view = Some(fresh);
                 first.into_iter().collect()
             }
-            Some(ClientMessage::UnwatchCandles) => {
-                self.chart = None;
-                vec![]
-            }
+            Some(ClientMessage::UnwatchCandles) => self.watch_set(Vec::new()).await,
             Some(ClientMessage::WatchCandles { pair_id, interval }) => {
-                self.watch_candles(pair_id, interval).await
+                self.watch_set(vec![CandleStream { pair_id, interval }]).await
+            }
+            Some(ClientMessage::WatchCandlesSet { streams }) => {
+                if streams.len() > MAX_CANDLE_STREAMS {
+                    return vec![error(
+                        ErrorCode::BadMessage,
+                        &format!("at most {MAX_CANDLE_STREAMS} candle feeds at once"),
+                    )];
+                }
+                self.watch_set(streams).await
             }
         }
     }
 
-    async fn watch_candles(&mut self, pair_id: String, interval: Interval) -> Vec<ServerMessage> {
-        // Drop the old watch first so switching charts never holds two streams.
-        self.chart = None;
+    /// Follows exactly `wanted`: feeds already open stay open, the rest are
+    /// opened or dropped. Dropping first means switching charts never holds
+    /// more upstream streams than needed.
+    async fn watch_set(&mut self, mut wanted: Vec<CandleStream>) -> Vec<ServerMessage> {
+        let mut seen = HashSet::new();
+        wanted.retain(|s| seen.insert(s.clone()));
+        self.open.retain(|c| wanted.contains(&c.stream));
         let snap = self.snapshots.borrow().clone();
-        let Some(pair) = snap.pairs.get(&pair_id) else {
-            return vec![error(ErrorCode::UnknownPair, "unknown pair")];
-        };
-        let Some(charts) = &self.charts else {
-            return vec![error(ErrorCode::Unavailable, "live candles are not available")];
-        };
-        let Some(watch) = charts.watch(pair, interval).await else {
-            return vec![error(
-                ErrorCode::Unavailable,
-                "live candles are not available for this pair right now",
-            )];
-        };
-        self.chart = Some(Chart { pair_id, interval, watch: Some(watch), sent_row: None });
-        self.pair_row(&snap).into_iter().collect()
+        let mut out = Vec::new();
+        for stream in wanted {
+            if self.open.iter().any(|c| c.stream == stream) {
+                continue;
+            }
+            let Some(pair) = snap.pairs.get(&stream.pair_id) else {
+                out.push(error(ErrorCode::UnknownPair, "unknown pair"));
+                continue;
+            };
+            let Some(charts) = &self.charts else {
+                out.push(error(ErrorCode::Unavailable, "live candles are not available"));
+                continue;
+            };
+            let Some(watch) = charts.watch(pair, stream.interval).await else {
+                out.push(error(
+                    ErrorCode::Unavailable,
+                    "live candles are not available for this pair right now",
+                ));
+                continue;
+            };
+            self.open.push(Chart { stream, watch: Some(watch) });
+        }
+        let open = &self.open;
+        self.sent_rows.retain(|pair, _| open.iter().any(|c| &c.stream.pair_id == pair));
+        out.extend(self.pair_rows(&snap));
+        out
     }
 
     fn on_snapshot(&mut self, snap: &Snapshot) -> Vec<ServerMessage> {
@@ -141,18 +175,16 @@ impl Session {
         if let Some(msg) = self.view.as_mut().and_then(|v| v.render(snap)) {
             out.push(msg);
         }
-        if let Some(msg) = self.pair_row(snap) {
-            out.push(msg);
-        }
+        out.extend(self.pair_rows(snap));
         if let Some(msg) = self.summary(snap, false) {
             out.push(msg);
         }
         out
     }
 
-    fn on_candle(&mut self, event: HubEvent) -> Option<ServerMessage> {
-        let chart = self.chart.as_ref()?;
-        let (pair_id, interval) = (chart.pair_id.clone(), chart.interval);
+    fn on_candle(&self, index: usize, event: HubEvent) -> Option<ServerMessage> {
+        let chart = self.open.get(index)?;
+        let (pair_id, interval) = (chart.stream.pair_id.clone(), chart.stream.interval);
         Some(match event {
             HubEvent::Candle { candle, closed } => {
                 ServerMessage::Candle { pair_id, interval, candle, closed }
@@ -161,16 +193,20 @@ impl Session {
         })
     }
 
-    /// The watched pair's row, when it changed since the last one sent.
-    fn pair_row(&mut self, snap: &Snapshot) -> Option<ServerMessage> {
-        let chart = self.chart.as_mut()?;
-        let row = snap.rows.iter().find(|r| r.id == chart.pair_id)?;
-        let version = (row.updated_at, row.stale);
-        if chart.sent_row == Some(version) {
-            return None;
+    /// Rows of the charted pairs that changed since the last ones sent.
+    fn pair_rows(&mut self, snap: &Snapshot) -> Vec<ServerMessage> {
+        let mut out = Vec::new();
+        for chart in &self.open {
+            let id = &chart.stream.pair_id;
+            let Some(row) = snap.rows.iter().find(|r| &r.id == id) else { continue };
+            let version = (row.updated_at, row.stale);
+            if self.sent_rows.get(id) == Some(&version) {
+                continue;
+            }
+            self.sent_rows.insert(id.clone(), version);
+            out.push(ServerMessage::PairRow { row: row.clone() });
         }
-        chart.sent_row = Some(version);
-        Some(ServerMessage::PairRow { row: row.clone() })
+        out
     }
 
     /// The summary, when it changed and the last one is old enough.
@@ -238,12 +274,12 @@ async fn run(mut socket: WebSocket, mut session: Session, _guard: ConnGuard) {
                 let snap = session.snapshots.borrow_and_update().clone();
                 outgoing = session.on_snapshot(&snap);
             }
-            event = next_candle(&mut session.chart) => match event {
-                Ok(event) => outgoing = session.on_candle(event).into_iter().collect(),
+            (index, event) = next_candle(&mut session.open) => match event {
+                Ok(event) => outgoing = session.on_candle(index, event).into_iter().collect(),
                 // A burst outran this client; the next update corrects the bar.
                 Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => {
-                    if let Some(chart) = session.chart.as_mut() {
+                    if let Some(chart) = session.open.get_mut(index) {
                         chart.watch = None;
                     }
                 }
@@ -274,11 +310,20 @@ async fn next_alert(
     }
 }
 
-async fn next_candle(chart: &mut Option<Chart>) -> Result<HubEvent, RecvError> {
-    match chart.as_mut().and_then(|c| c.watch.as_mut()) {
-        Some(watch) => watch.events.recv().await,
-        None => std::future::pending().await,
+/// The next event from any open candle feed, with the feed's index.
+async fn next_candle(open: &mut [Chart]) -> (usize, Result<HubEvent, RecvError>) {
+    let feeds: Vec<_> = open
+        .iter_mut()
+        .enumerate()
+        .filter_map(|(i, c)| {
+            let watch = c.watch.as_mut()?;
+            Some(Box::pin(async move { (i, watch.events.recv().await) }))
+        })
+        .collect();
+    if feeds.is_empty() {
+        return std::future::pending().await;
     }
+    futures_util::future::select_all(feeds).await.0
 }
 
 fn error(code: ErrorCode, message: &str) -> ServerMessage {
@@ -297,8 +342,7 @@ fn encode(msg: &ServerMessage, json: bool) -> Option<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use screeners_core::{Exchange, Pair, Row};
-    use std::collections::HashMap;
+    use screeners_core::{Exchange, Interval, Pair, Row};
 
     fn snapshot_with(row: Row) -> Snapshot {
         let pair = Pair {
@@ -362,20 +406,52 @@ mod tests {
         ));
     }
 
+    fn chart(pair_id: &str, interval: Interval) -> Chart {
+        Chart { stream: CandleStream { pair_id: pair_id.into(), interval }, watch: None }
+    }
+
     #[test]
     fn pair_row_is_sent_once_per_version() {
         let (_tx, rx) = watch::channel(Arc::new(Snapshot::default()));
         let mut session = Session::new(rx, None);
-        session.chart = Some(Chart {
-            pair_id: "binance:BTC-USDT".into(),
-            interval: Interval::H1,
-            watch: None,
-            sent_row: None,
-        });
+        // Two charts of the same pair still send its row once.
+        session.open =
+            vec![chart("binance:BTC-USDT", Interval::H1), chart("binance:BTC-USDT", Interval::D1)];
         let snap = snapshot_with(row(5));
-        assert!(session.pair_row(&snap).is_some());
-        assert!(session.pair_row(&snap).is_none());
-        assert!(session.pair_row(&snapshot_with(row(6))).is_some());
+        assert_eq!(session.pair_rows(&snap).len(), 1);
+        assert!(session.pair_rows(&snap).is_empty());
+        assert_eq!(session.pair_rows(&snapshot_with(row(6))).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn watch_sets_are_capped_and_replace_the_old_set() {
+        let (_tx, rx) = watch::channel(Arc::new(snapshot_with(row(1))));
+        let mut session = Session::new(rx, None);
+        let streams: Vec<CandleStream> = (0..=MAX_CANDLE_STREAMS)
+            .map(|i| CandleStream { pair_id: format!("binance:C{i}-USDT"), interval: Interval::H1 })
+            .collect();
+        let out = session.on_client(Some(ClientMessage::WatchCandlesSet { streams })).await;
+        assert!(matches!(
+            out.as_slice(),
+            [ServerMessage::Error { code: ErrorCode::BadMessage, .. }]
+        ));
+        // An empty set clears whatever was open.
+        session.open = vec![chart("binance:BTC-USDT", Interval::H1)];
+        session.on_client(Some(ClientMessage::WatchCandlesSet { streams: vec![] })).await;
+        assert!(session.open.is_empty());
+    }
+
+    #[tokio::test]
+    async fn events_come_from_any_open_feed() {
+        let (_tx, rx) = watch::channel(Arc::new(snapshot_with(row(1))));
+        let session = Session::new(rx, None);
+        let mut open =
+            vec![chart("binance:A-USDT", Interval::H1), chart("binance:B-USDT", Interval::M1)];
+        // No live watch on either feed: waiting never resolves.
+        let waited = tokio::time::timeout(Duration::from_millis(20), next_candle(&mut open)).await;
+        assert!(waited.is_err());
+        let msg = session.on_candle(0, HubEvent::Reconnected);
+        assert!(msg.is_none(), "index into the session's own feeds only");
     }
 
     #[test]

@@ -20,14 +20,29 @@ pub enum ClientMessage {
         screen: Screen,
     },
     Unsubscribe,
-    /// Start (or replace) the live candle feed for the chart the client has
-    /// open. One chart per connection.
+    /// Follow one live candle feed, replacing any others.
     WatchCandles {
         pair_id: String,
         interval: Interval,
     },
+    /// Follow these candle feeds, replacing any others: several charts on
+    /// one page, or lines compared on a chart. At most `MAX_CANDLE_STREAMS`.
+    WatchCandlesSet {
+        streams: Vec<CandleStream>,
+    },
     UnwatchCandles,
     Ping,
+}
+
+/// Most candle feeds one connection may follow at once.
+pub const MAX_CANDLE_STREAMS: usize = 8;
+
+/// One live candle feed: a pair on a timeframe.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CandleStream {
+    pub pair_id: String,
+    pub interval: Interval,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

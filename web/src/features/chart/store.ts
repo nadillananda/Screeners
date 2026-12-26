@@ -10,9 +10,21 @@ import {
   PALETTE,
   type Params,
 } from './indicators/registry'
-import { type ChartSettings, type ChartType, DEFAULT_SETTINGS, type ScaleMode } from './types'
+import {
+  type ChartLayout,
+  type ChartSettings,
+  type ChartType,
+  DEFAULT_LAYOUT,
+  DEFAULT_SETTINGS,
+  type LayoutCell,
+  type ScaleMode,
+} from './types'
 
 const PREFS_KEY = 'screeners.chart.prefs'
+/** Most pairs drawn over a chart at once. */
+export const MAX_COMPARES = 3
+/** Colors for compared pairs, apart from the indicator palette's first ones. */
+export const COMPARE_COLORS = ['#f472b6', '#22c3c3', '#a3e635']
 const drawingsKey = (pairId: string) => `screeners.drawings.${pairId}`
 const HISTORY_LIMIT = 100
 
@@ -26,6 +38,9 @@ export interface Prefs {
   magnet: boolean
   style: { color: string; width: number }
   settings: ChartSettings
+  /** Pair ids drawn over every chart for comparison. */
+  compares: string[]
+  layout: ChartLayout
 }
 
 const DEFAULT_PREFS: Prefs = {
@@ -53,6 +68,8 @@ const DEFAULT_PREFS: Prefs = {
   magnet: false,
   style: { color: DRAWING_COLORS[0] as string, width: 2 },
   settings: DEFAULT_SETTINGS,
+  compares: [],
+  layout: DEFAULT_LAYOUT,
 }
 
 export interface ChartState extends Prefs {
@@ -70,6 +87,10 @@ export interface ChartState extends Prefs {
   setChartType: (type: ChartType) => void
   setScaleMode: (mode: ScaleMode) => void
   toggleInvert: () => void
+  setLayout: (patch: Partial<ChartLayout>) => void
+  setCell: (index: number, patch: Partial<LayoutCell>) => void
+  addCompare: (pairId: string) => void
+  removeCompare: (pairId: string) => void
   setSettings: (patch: Partial<ChartSettings>) => void
   addIndicator: (kind: IndicatorKind) => void
   updateIndicator: (
@@ -111,6 +132,7 @@ export const useChartStore = create<ChartState>()((set, get) => {
     ...DEFAULT_PREFS,
     ...load<Partial<Prefs>>(PREFS_KEY, {}),
     settings: { ...DEFAULT_SETTINGS, ...load<Partial<Prefs>>(PREFS_KEY, {}).settings },
+    layout: { ...DEFAULT_LAYOUT, ...load<Partial<Prefs>>(PREFS_KEY, {}).layout },
     pairId: null,
     tool: 'cursor',
     hidden: false,
@@ -135,6 +157,21 @@ export const useChartStore = create<ChartState>()((set, get) => {
     setChartType: (chartType) => set({ chartType }),
     setScaleMode: (scaleMode) => set({ scaleMode }),
     toggleInvert: () => set((s) => ({ invertScale: !s.invertScale })),
+    setLayout: (patch) => set((s) => ({ layout: { ...s.layout, ...patch } })),
+    setCell: (index, patch) =>
+      set((s) => ({
+        layout: {
+          ...s.layout,
+          cells: s.layout.cells.map((c, i) => (i === index ? { ...c, ...patch } : c)),
+        },
+      })),
+    addCompare: (pairId) =>
+      set((s) =>
+        s.compares.includes(pairId) || s.compares.length >= MAX_COMPARES
+          ? s
+          : { compares: [...s.compares, pairId] },
+      ),
+    removeCompare: (pairId) => set((s) => ({ compares: s.compares.filter((p) => p !== pairId) })),
     setSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
     addIndicator: (kind) =>
       set((s) => {
@@ -230,6 +267,8 @@ export function prefsOf(s: ChartState): Prefs {
     magnet: s.magnet,
     style: s.style,
     settings: s.settings,
+    compares: s.compares,
+    layout: s.layout,
   }
 }
 
@@ -242,7 +281,9 @@ export function prefsChanged(s: ChartState, prev: ChartState): boolean {
     s.indicators !== prev.indicators ||
     s.magnet !== prev.magnet ||
     s.style !== prev.style ||
-    s.settings !== prev.settings
+    s.settings !== prev.settings ||
+    s.compares !== prev.compares ||
+    s.layout !== prev.layout
   )
 }
 
