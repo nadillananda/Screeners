@@ -36,15 +36,23 @@ full chart with indicators and drawing tools. Everything updates live.
 
 **Chart any coin**
 
-- Timeframes from 1 minute to 1 week; candles, hollow candles, bars, line,
-  area and Heikin Ashi; linear, log and percent scales
-- Indicators: volume, SMA, EMA, WMA, Bollinger Bands, VWAP, Parabolic SAR,
-  RSI, MACD, Stochastic, ATR, OBV and CCI, each with its own settings
-- Drawing tools: trend line, ray, extended line, horizontal line and ray,
-  vertical line, parallel channel, rectangle, Fibonacci retracement, measure,
-  long and short position, and text notes
-- Magnet snapping, undo and redo, lock and hide, and drawings saved per coin
-- Older history loads as you scroll back; save the chart as an image
+- Timeframes from 1 minute to 1 week; ten chart types including Heikin
+  Ashi, baseline and step line; linear, log, percent and indexed scales,
+  which can be flipped
+- 27 indicators, each with its own settings: moving averages (SMA, EMA,
+  WMA, Hull, volume-weighted), Bollinger, Keltner and Donchian channels,
+  VWAP, Parabolic SAR, SuperTrend, pivot points, a volume profile of what is
+  on screen, RSI, Stochastic RSI, MACD, Stochastic, ADX, Aroon, ATR, OBV,
+  MFI, Chaikin Money Flow, CCI, Williams %R and rate of change
+- 22 drawing tools in grouped menus: lines, arrows, channels, a regression
+  channel, a pitchfork, shapes, Fibonacci retracement and extension,
+  measures, long and short positions, anchored VWAP, notes and price labels
+- Turn a horizontal line into a price alert with one click
+- Replay: pick a past bar and play the chart forward to practice reading it
+- Magnet snapping, undo and redo, duplicate, lock and hide, a list of every
+  drawing, and drawings saved per coin
+- Countdown to the bar close, UTC or local time, an optional watermark;
+  older history loads as you scroll back; save the chart as an image
 
 **Keep it with an account (optional)**
 
@@ -67,9 +75,10 @@ full chart with indicators and drawing tools. Everything updates live.
 
 - Dark and light themes, a colorblind-safe palette, full keyboard use
 - Works on phones: tables scroll sideways with the symbol column pinned
-- Chart shortcuts: `T` trend line, `H` horizontal line, `R` rectangle,
-  `F` Fibonacci, `M` measure, `N` note, `Esc` cancel, `Del` remove,
-  `Ctrl`/`Cmd` + `Z` undo
+- Chart shortcuts: letter keys pick tools (`T` trend line, `H` horizontal
+  line, `F` Fibonacci, and more), `Esc` cancels, `Del` removes, `Ctrl`/`Cmd`
+  + `Z` undoes and + `D` duplicates, `Shift` + `R` starts a replay; press `?`
+  on a chart for the full list
 
 ## Quick start
 

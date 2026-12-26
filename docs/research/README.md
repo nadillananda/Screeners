@@ -12,6 +12,7 @@ ground rules there are not optional.
 | [0002](notes/0002-market-table-patterns.md) | Market table patterns that help people scan |
 | [0003](notes/0003-charting-tools.md) | Charting tools traders expect |
 | [0004](notes/0004-our-app-with-rea.md) | Our own app measured with REA |
+| [0005](notes/0005-full-charting-feature-gaps.md) | What a full charting app offers, and what Screeners lacked |
 
 **Always start with a terms check.** The recipes below only apply to
 software whose terms allow it, and to our own app. For TradingView the
