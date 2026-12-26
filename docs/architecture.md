@@ -192,7 +192,10 @@ describes the exchange (ADR 0009).
    exchange structs, private to the module).
 2. Implement `SpotApi` (pairs, tickers, candles with an end time, ticker
    stream or polling) and a `StreamProtocol` for the candle stream. If the
-   exchange does not mark candles as closed, run them through `Closer`.
+   exchange does not mark candles as closed, run them through `Closer`. If
+   it has no candle stream at all, build bars from trades and take the open
+   bar from REST through `StreamProtocol::seed`, as the Coinbase adapter
+   does (ADR 0014).
 3. Add the variant to `core::market::Exchange`, a `Venue` arm and default
    URLs in `VenueConfig::default_for`.
 4. Add recorded message fixtures under `crates/feeds/tests/fixtures/` and
