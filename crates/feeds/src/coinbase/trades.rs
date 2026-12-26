@@ -114,7 +114,7 @@ impl TradeBars {
     }
 
     /// Completes a waiting bar from its REST candle, requested at `asked`.
-    /// Returns the bar when it changed.
+    /// Returns the bar to pass on, if any.
     fn seed(
         &mut self,
         product: &str,
@@ -125,8 +125,13 @@ impl TradeBars {
     ) -> Option<Candle> {
         self.seeds.retain(|_, (_, at)| now - *at < SEED_TTL_MS);
         self.seeds.insert((product.to_string(), interval), (candle, asked));
-        let list = self.bars.get_mut(product)?;
-        let (_, bar) = list.iter_mut().find(|(i, _)| *i == interval)?;
+        let current = candle.open_time == interval.bucket_start(now);
+        // Not subscribed upstream yet: `watch` will start from this seed.
+        // Passing it on now gives a viewer its first candle straight away.
+        let Some(list) = self.bars.get_mut(product) else { return current.then_some(candle) };
+        let Some((_, bar)) = list.iter_mut().find(|(i, _)| *i == interval) else {
+            return current.then_some(candle);
+        };
         let Bar::Waiting { open_time, trades } = bar else { return None };
         let open_time = *open_time;
         let (mut built, counted_from) = if candle.open_time == open_time {
@@ -320,7 +325,8 @@ mod tests {
     fn a_recent_seed_lets_a_new_watch_start_complete() {
         let mut b = TradeBars::default();
         let rest = candle(T0, 1.0, 2.0, 0.5, 1.5, 7.0);
-        assert_eq!(b.seed("SOL-USD", Interval::H1, rest, T0 + MIN, T0 + MIN), None);
+        // Seeded before the subscription went out: passed on as is.
+        assert_eq!(b.seed("SOL-USD", Interval::H1, rest, T0 + MIN, T0 + MIN), Some(rest));
         b.watch("SOL-USD", Interval::H1, T0 + MIN + 30_000);
         let out = b.trade("SOL-USD", trade(T0 + 3 * MIN, 1.6, 1.0));
         assert_eq!(out, vec![(Interval::H1, candle(T0, 1.0, 2.0, 0.5, 1.6, 8.0))]);

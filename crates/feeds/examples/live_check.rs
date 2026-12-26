@@ -103,11 +103,12 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
         Ok(Err(err)) => return (classify(&err), details),
         Err(_) => return (Verdict::Blocked("timed out listing pairs".into()), details),
     };
-    let btc = pairs
+    // The busiest BTC pair: USD where it exists (Coinbase, Kraken), else USDT.
+    let btc = ["USD", "USDT"]
         .iter()
-        .find(|p| p.base == "BTC" && (p.quote == "USDT" || p.quote == "USD"))
-        .cloned()
-        .or_else(|| pairs.first().cloned());
+        .find_map(|quote| pairs.iter().find(|p| p.base == "BTC" && p.quote == *quote))
+        .or_else(|| pairs.first())
+        .cloned();
     let _ = writeln!(details, "pairs: {}", pairs.len());
 
     // 2. The whole feed for a short while.
@@ -169,21 +170,27 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
             {
                 hub.seed(&pair.native, Interval::M1, *last, asked_at);
             }
-            let got = timeout(Duration::from_secs(30), async {
-                loop {
-                    match watch.events.recv().await {
-                        Ok(HubEvent::Candle { candle, .. }) => break Some(candle.close),
-                        Ok(HubEvent::Reconnected) => {}
-                        Err(_) => break None,
-                    }
+            // Up to 30 s for the first candle, then a few more seconds to see
+            // whether updates keep coming.
+            let mut seen: Vec<f64> = Vec::new();
+            let mut wait = Duration::from_secs(30);
+            while seen.len() < 5 {
+                match timeout(wait, watch.events.recv()).await {
+                    Ok(Ok(HubEvent::Candle { candle, .. })) => seen.push(candle.close),
+                    Ok(Ok(HubEvent::Reconnected)) => continue,
+                    _ => break,
                 }
-            })
-            .await;
-            match got {
-                Ok(Some(close)) => {
-                    let _ = writeln!(details, "chart stream: live 1m close {close}");
+                wait = Duration::from_secs(10);
+            }
+            match seen.last() {
+                Some(close) => {
+                    let _ = writeln!(
+                        details,
+                        "chart stream: {} live 1m updates, last close {close}",
+                        seen.len()
+                    );
                 }
-                _ => {
+                None => {
                     return (
                         Verdict::Broken("chart stream sent no candle in 30 s".into()),
                         details,
