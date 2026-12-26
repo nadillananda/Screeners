@@ -53,6 +53,38 @@ export function App() {
     return () => ctrl.abort()
   }, [])
 
+  // Links from sign-in and address-check emails. The token leaves the
+  // address bar at once so it is not kept in history or shared by accident.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const signin = params.get('signin')
+    const verify = params.get('verify')
+    if (!signin && !verify) return
+    params.delete('signin')
+    params.delete('verify')
+    const rest = params.toString()
+    window.history.replaceState(null, '', rest ? `?${rest}` : window.location.pathname)
+    const account = useAccountStore.getState()
+    if (signin) {
+      account
+        .finishEmail({ token: signin })
+        .then((me) => showToast(`Signed in as ${me.display_name}.`))
+        .catch((err: Error) => showToast(err.message))
+    }
+    if (verify) {
+      account
+        .verifyEmail({ token: verify })
+        .then(() => showToast('Email confirmed. You can sign in with it now.'))
+        .catch((err: Error) =>
+          showToast(
+            err.message === 'please sign in'
+              ? 'Sign in on this browser first, or type the code from the email in your account settings.'
+              : err.message,
+          ),
+        )
+    }
+  }, [])
+
   // ?s=<slug> opens a shared screen.
   useEffect(() => {
     if (!route.shared) return

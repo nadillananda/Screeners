@@ -46,6 +46,8 @@ uuid = { version = "1", features = ["v4", "serde"] }
 webauthn-rs = { version = "0.6", features = ["conditional-ui", "danger-credential-internals"] }
 webauthn-rs-proto = "0.6"
 url = "2"
+# Email sign-in links, over SMTP with rustls.
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "pool", "hostname", "tokio1-rustls", "aws-lc-rs", "webpki-roots"] }
 # Web Push encryption (RFC 8291) and VAPID signatures (RFC 8292).
 p256 = { version = "0.14", features = ["ecdh"] }
 hkdf = "0.13"

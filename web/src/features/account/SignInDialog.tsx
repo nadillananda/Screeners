@@ -6,6 +6,7 @@ import type { Me } from '../../lib/api'
 import { passkeyBlocker, passkeyErrorMessage } from '../../lib/passkeys'
 import { showToast } from '../../lib/toast'
 import styles from './Account.module.css'
+import { EmailSignIn } from './EmailSignIn'
 import { useAccountStore } from './store'
 
 /** Sign in and sign up share one dialog; a link switches between them. */
@@ -15,6 +16,7 @@ export function SignInDialog({ mode }: { mode: 'signIn' | 'signUp' }) {
   const close = useAccountStore((s) => s.close)
   const signIn = useAccountStore((s) => s.signIn)
   const signUp = useAccountStore((s) => s.signUp)
+  const emailSignIn = useAccountStore((s) => s.emailSignIn)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -52,7 +54,10 @@ export function SignInDialog({ mode }: { mode: 'signIn' | 'signUp' }) {
       {reason && <p className={styles.reason}>{reason}</p>}
 
       {blocker ? (
-        <p className={styles.lead}>{blocker}</p>
+        <div className={styles.stack}>
+          <p className={styles.lead}>{blocker}</p>
+          {mode === 'signIn' && emailSignIn && <EmailSignIn prominent />}
+        </div>
       ) : mode === 'signIn' ? (
         <div className={styles.stack}>
           <p className={styles.lead}>
@@ -74,6 +79,7 @@ export function SignInDialog({ mode }: { mode: 'signIn' | 'signUp' }) {
               {error}
             </p>
           )}
+          {emailSignIn && <EmailSignIn prominent={false} />}
           <p className={styles.switch}>
             New here?{' '}
             <button type="button" className={styles.linkButton} onClick={() => switchTo('signUp')}>

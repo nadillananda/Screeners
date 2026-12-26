@@ -27,7 +27,7 @@ pub struct StoredPasskey {
     pub last_used_at: Option<OffsetDateTime>,
 }
 
-fn user(row: &sqlx::postgres::PgRow) -> Result<User, sqlx::Error> {
+pub(crate) fn user(row: &sqlx::postgres::PgRow) -> Result<User, sqlx::Error> {
     Ok(User {
         id: row.try_get("id")?,
         display_name: row.try_get("display_name")?,

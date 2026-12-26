@@ -19,9 +19,11 @@ use crate::alerts::Alerts;
 use crate::auth::Auth;
 use crate::candles::Charts;
 use crate::config::Config;
+use crate::email::Mailer;
 use crate::net::{self, ConnLimiter, RateLimiter};
 use crate::push::Push;
-use crate::routes::{alerts, auth, candles, health, market, me, push, screens, stream};
+use crate::routes::email::EmailLimiter;
+use crate::routes::{alerts, auth, candles, email, health, market, me, push, screens, stream};
 
 /// Synced drawings for one coin are the largest bodies.
 const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -42,26 +44,35 @@ pub struct AppState {
     pub alerts: Option<Arc<Alerts>>,
     /// Web Push delivery. `None` without a database.
     pub push: Option<Arc<Push>>,
+    /// Email sign-in. `None` without `SMTP_URL` or a database.
+    pub mailer: Option<Arc<Mailer>>,
+    pub email_limiter: Arc<EmailLimiter>,
     pub api_limiter: Arc<RateLimiter>,
     pub auth_limiter: Arc<RateLimiter>,
     pub ws_limiter: Arc<ConnLimiter>,
 }
 
+/// The parts that only exist with a database or the right settings.
+#[derive(Default)]
+pub struct Services {
+    pub store: Option<Store>,
+    pub charts: Option<Arc<Charts>>,
+    pub auth: Option<Arc<Auth>>,
+    pub alerts: Option<Arc<Alerts>>,
+    pub push: Option<Arc<Push>>,
+    pub mailer: Option<Arc<Mailer>>,
+}
+
 impl AppState {
-    pub fn new(
-        cfg: Config,
-        snapshots: watch::Receiver<Arc<Snapshot>>,
-        store: Option<Store>,
-        charts: Option<Arc<Charts>>,
-        auth: Option<Arc<Auth>>,
-        alerts: Option<Arc<Alerts>>,
-        push: Option<Arc<Push>>,
-    ) -> Self {
+    pub fn new(cfg: Config, snapshots: watch::Receiver<Arc<Snapshot>>, services: Services) -> Self {
+        let Services { store, charts, auth, alerts, push, mailer } = services;
         Self {
             charts,
             auth,
             alerts,
             push,
+            mailer,
+            email_limiter: Arc::new(EmailLimiter::default()),
             auth_limiter: Arc::new(RateLimiter::new(AUTH_PER_MINUTE, Duration::from_secs(60))),
             api_limiter: Arc::new(RateLimiter::new(
                 cfg.api_requests_per_minute,
@@ -82,6 +93,8 @@ pub fn router(state: AppState) -> Router {
         .route("/candles", get(candles::list))
         .route("/screens", post(screens::create))
         .route("/screens/{slug}", get(screens::get))
+        // Read on every page load, so it is kept out of the sign-in limit.
+        .route("/auth/methods", get(email::methods))
         .nest("/auth", auth_routes(&state))
         .route("/me", get(me::get).patch(me::rename).delete(me::delete))
         .route("/me/sign-out-everywhere", post(me::sign_out_everywhere))
@@ -99,6 +112,8 @@ pub fn router(state: AppState) -> Router {
         .route("/me/push", get(push::list).post(push::add).delete(push::remove_endpoint))
         .route("/me/push/test", post(push::test))
         .route("/me/push/{id}", axum::routing::delete(push::remove))
+        .route("/me/email", post(email::add).delete(email::remove))
+        .route("/me/email/verify", post(email::verify))
         .layer(middleware::from_fn_with_state(state.clone(), net::same_origin_writes))
         .layer(middleware::from_fn_with_state(state.clone(), net::rate_limit))
         // JSON only. Kept off `/ws` so the upgrade response is never wrapped.
@@ -149,6 +164,8 @@ fn auth_routes(state: &AppState) -> Router<AppState> {
         .route("/login/start", post(auth::login_start))
         .route("/login/finish", post(auth::login_finish))
         .route("/logout", post(auth::logout))
+        .route("/email/start", post(email::start))
+        .route("/email/finish", post(email::finish))
         .layer(middleware::from_fn_with_state(state.clone(), net::auth_rate_limit))
 }
 

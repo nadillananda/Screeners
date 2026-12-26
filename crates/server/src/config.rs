@@ -40,6 +40,12 @@ pub struct Config {
     /// Contact sent to push services: `VAPID_SUBJECT`, else `PUBLIC_URL`
     /// when it is https, else a placeholder address for local use.
     pub vapid_subject: String,
+    /// SMTP server for email sign-in, e.g. `smtps://user:pass@smtp.example.com`.
+    /// Unset: email sign-in is off.
+    pub smtp_url: Option<String>,
+    /// Sender of sign-in emails. Defaults to `Screeners <no-reply@HOST>`
+    /// with the host of `PUBLIC_URL`.
+    pub email_from: String,
 }
 
 impl Config {
@@ -77,6 +83,10 @@ impl Config {
                 } else {
                     "mailto:screeners@localhost".into()
                 }
+            }),
+            smtp_url: var("SMTP_URL"),
+            email_from: var("EMAIL_FROM").unwrap_or_else(|| {
+                format!("Screeners <no-reply@{}>", public_url.host_str().unwrap_or("localhost"))
             }),
             public_url,
         };

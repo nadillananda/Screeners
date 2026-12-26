@@ -6,6 +6,7 @@
 mod accounts;
 mod alerts;
 mod candles;
+mod email;
 mod push;
 mod screens;
 
@@ -16,6 +17,7 @@ pub use accounts::{MAX_USER_KEYS, StoredPasskey, User};
 pub use alerts::{
     Alert, AlertEventRow, AlertPatch, MAX_ALERTS, MAX_WEBHOOK_FAILURES, NewAlertEvent,
 };
+pub use email::{EmailPurpose, MAX_CODE_ATTEMPTS, UsedToken};
 pub use push::{MAX_PUSH_DEVICES, MAX_PUSH_FAILURES, PushSubscription};
 pub use screens::SavedScreen;
 

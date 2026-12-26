@@ -64,6 +64,8 @@ full chart with indicators and drawing tools. Everything updates live.
 - "My screens" lists what you shared or put an alert on
 - Add passkeys for other devices, sign out everywhere, or delete the account
   and its data
+- Optional email sign-in as a backup when your passkeys are not at hand
+  (when the server has email set up)
 
 **Get alerts**
 
