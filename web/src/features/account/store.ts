@@ -3,7 +3,7 @@
  * and an account adds sync across devices and alerts.
  */
 import { create } from 'zustand'
-import { ApiError, account, auth, fetchMe, type Me } from '../../lib/api'
+import { ApiError, account, auth, type EmailProof, fetchMe, type Me } from '../../lib/api'
 import { createPasskey, deviceLabel, getPasskey } from '../../lib/passkeys'
 import { disablePush } from '../../lib/push'
 import { stream } from '../../lib/stream'
@@ -18,10 +18,18 @@ interface AccountState {
   dialog: AccountDialog | null
   /** Why sign-in was asked for, e.g. "Sign in to get alerts". */
   reason: string | null
+  /** The server can send sign-in links by email. */
+  emailSignIn: boolean
 
   load: () => Promise<void>
   signUp: (displayName: string) => Promise<Me>
   signIn: () => Promise<Me>
+  /** Asks for a sign-in link. The answer is the same whether or not an account uses the address. */
+  startEmail: (email: string) => Promise<void>
+  finishEmail: (proof: EmailProof) => Promise<Me>
+  addEmail: (email: string) => Promise<void>
+  verifyEmail: (proof: { token: string } | { code: string }) => Promise<void>
+  removeEmail: () => Promise<void>
   signOut: () => Promise<void>
   signOutEverywhere: () => Promise<void>
   deleteAccount: () => Promise<void>
@@ -49,8 +57,13 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     me: null,
     dialog: null,
     reason: null,
+    emailSignIn: false,
 
     load: async () => {
+      auth
+        .methods()
+        .then((m) => set({ emailSignIn: m.email }))
+        .catch(() => set({ emailSignIn: false }))
       try {
         const me = await fetchMe()
         set({ me, status: me ? 'signedIn' : 'signedOut' })
@@ -68,6 +81,15 @@ export const useAccountStore = create<AccountState>()((set, get) => {
       const options = await auth.loginStart()
       const credential = await getPasskey(options)
       return signedIn(await auth.loginFinish(credential))
+    },
+    startEmail: (email) => auth.emailStart(email),
+    finishEmail: async (proof) => signedIn(await auth.emailFinish(proof)),
+    addEmail: (email) => account.addEmail(email),
+    verifyEmail: async (proof) => {
+      set({ me: await account.verifyEmail(proof) })
+    },
+    removeEmail: async () => {
+      set({ me: await account.removeEmail() })
     },
     signOut: async () => {
       try {

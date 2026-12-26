@@ -9,6 +9,7 @@ import { disablePush } from '../../lib/push'
 import { showToast } from '../../lib/toast'
 import { useAlertsStore } from '../alerts/store'
 import styles from './Account.module.css'
+import { EmailSettings } from './EmailSignIn'
 import { useAccountStore } from './store'
 
 export function SettingsDialog() {
@@ -19,6 +20,7 @@ export function SettingsDialog() {
   const removePasskey = useAccountStore((s) => s.removePasskey)
   const signOutEverywhere = useAccountStore((s) => s.signOutEverywhere)
   const deleteAccount = useAccountStore((s) => s.deleteAccount)
+  const emailSignIn = useAccountStore((s) => s.emailSignIn)
   const [name, setName] = useState(me?.display_name ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -110,6 +112,8 @@ export function SettingsDialog() {
           </button>
         </div>
       </section>
+
+      {emailSignIn && <EmailSettings />}
 
       <PushDevices />
 

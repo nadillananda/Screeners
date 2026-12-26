@@ -30,7 +30,12 @@ export interface Me {
   display_name: string
   created_at: string
   passkeys: PasskeyInfo[]
+  /** Verified address for email sign-in, if any. */
+  email: string | null
 }
+
+/** A sign-in link's token, or an address with the code from the email. */
+export type EmailProof = { token: string } | { email: string; code: string }
 
 export interface AlertInfo {
   id: string
@@ -156,6 +161,9 @@ export const auth = {
   loginFinish: (credential: unknown) =>
     request<Me>('POST', '/api/v1/auth/login/finish', { credential }),
   logout: () => request<void>('POST', '/api/v1/auth/logout'),
+  methods: () => request<{ passkeys: boolean; email: boolean }>('GET', '/api/v1/auth/methods'),
+  emailStart: (email: string) => request<void>('POST', '/api/v1/auth/email/start', { email }),
+  emailFinish: (proof: EmailProof) => request<Me>('POST', '/api/v1/auth/email/finish', proof),
 }
 
 export const account = {
@@ -167,6 +175,10 @@ export const account = {
   passkeyFinish: (credential: unknown, name: string) =>
     request<Me>('POST', '/api/v1/me/passkeys/finish', { credential, name }),
   removePasskey: (id: string) => request<Me>('DELETE', `/api/v1/me/passkeys/${enc(id)}`),
+  addEmail: (email: string) => request<void>('POST', '/api/v1/me/email', { email }),
+  verifyEmail: (proof: { token: string } | { code: string }) =>
+    request<Me>('POST', '/api/v1/me/email/verify', proof),
+  removeEmail: () => request<Me>('DELETE', '/api/v1/me/email'),
   screens: () => request<SavedScreen[]>('GET', '/api/v1/me/screens'),
   removeScreen: (slug: string) => request<void>('DELETE', `/api/v1/me/screens/${enc(slug)}`),
 }
