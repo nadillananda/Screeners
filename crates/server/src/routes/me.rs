@@ -104,6 +104,8 @@ pub async fn sign_out_everywhere(
 ) -> Result<(CookieJar, StatusCode), ApiError> {
     let (auth, store) = parts(&state)?;
     store.delete_sessions_for(user.id).await?;
+    // Signed-out devices should not keep getting alerts either.
+    store.delete_push_for_user(user.id).await?;
     if let Some(token) = jar.get(SESSION_COOKIE) {
         store.delete_session(&token_hash(token.value())).await?;
     }

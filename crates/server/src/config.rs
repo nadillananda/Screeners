@@ -32,8 +32,14 @@ pub struct Config {
     /// Write closed 1-minute candles to the database (needs `DATABASE_URL`).
     pub store_candles: bool,
     /// Where people open the app, e.g. `https://screeners.example.com`.
-    /// Passkeys, links in webhooks and the origin check all use it.
+    /// Passkeys, Web Push, links in webhooks and the origin check all use it.
     pub public_url: Url,
+    /// VAPID private key (base64url, 32 bytes). Unset: made once and kept
+    /// in the database.
+    pub vapid_private_key: Option<String>,
+    /// Contact sent to push services: `VAPID_SUBJECT`, else `PUBLIC_URL`
+    /// when it is https, else a placeholder address for local use.
+    pub vapid_subject: String,
 }
 
 impl Config {
@@ -64,8 +70,20 @@ impl Config {
                 store_interval: store_candles.then_some(Interval::M1),
             },
             store_candles,
+            vapid_private_key: var("VAPID_PRIVATE_KEY"),
+            vapid_subject: var("VAPID_SUBJECT").unwrap_or_else(|| {
+                if public_url.scheme() == "https" {
+                    public_url.origin().ascii_serialization()
+                } else {
+                    "mailto:screeners@localhost".into()
+                }
+            }),
             public_url,
         };
+        if !(cfg.vapid_subject.starts_with("mailto:") || cfg.vapid_subject.starts_with("https://"))
+        {
+            bail!("VAPID_SUBJECT must start with mailto: or https://");
+        }
         if cfg.spot.backfill == 0 || cfg.spot.backfill > 1000 {
             bail!("BACKFILL_BARS must be between 1 and 1000");
         }

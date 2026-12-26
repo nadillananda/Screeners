@@ -33,6 +33,8 @@ pub struct AlertOut {
     on_enter: bool,
     on_leave: bool,
     active: bool,
+    /// Also sent with Web Push to the user's devices.
+    push: bool,
     webhook_url: Option<String>,
     /// Shown to the owner so they can check signatures.
     webhook_secret: Option<String>,
@@ -52,6 +54,7 @@ impl From<Alert> for AlertOut {
             on_enter: a.on_enter,
             on_leave: a.on_leave,
             active: a.active,
+            push: a.push,
             webhook_url: a.webhook_url,
             webhook_secret: a.webhook_secret,
             webhook_error: a.webhook_error,
@@ -103,6 +106,8 @@ pub struct CreateAlert {
     on_enter: bool,
     #[serde(default)]
     on_leave: bool,
+    #[serde(default = "yes")]
+    push: bool,
 }
 
 fn yes() -> bool {
@@ -133,10 +138,14 @@ pub async fn create(
         return Err(ApiError::Conflict(format!("you can have up to {MAX_ALERTS} alerts")));
     }
     let saved = store.create_screen(name, &body.screen, None, Some(user.id)).await?;
-    let alert = store
+    let mut alert = store
         .upsert_alert(user.id, saved.id, body.on_enter, body.on_leave)
         .await?
         .ok_or_else(|| ApiError::Conflict(format!("you can have up to {MAX_ALERTS} alerts")))?;
+    if !body.push {
+        let patch = AlertPatch { push: Some(false), ..AlertPatch::default() };
+        alert = store.update_alert(user.id, alert.id, patch).await?.ok_or(ApiError::Internal)?;
+    }
     alerts.reload();
     Ok((StatusCode::CREATED, Json(alert.into())))
 }
@@ -156,6 +165,7 @@ pub struct UpdateAlert {
     on_enter: Option<bool>,
     on_leave: Option<bool>,
     active: Option<bool>,
+    push: Option<bool>,
     /// A URL sets the webhook (with a new secret); `null` or "" removes it.
     #[serde(default, deserialize_with = "present")]
     webhook_url: Option<Option<String>>,
@@ -187,6 +197,7 @@ pub async fn update(
         on_enter: body.on_enter,
         on_leave: body.on_leave,
         active: body.active,
+        push: body.push,
         webhook,
     };
     let alert = store.update_alert(user.id, id, patch).await?.ok_or(ApiError::NotFound)?;

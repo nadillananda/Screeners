@@ -23,6 +23,8 @@ pub struct Alert {
     pub on_enter: bool,
     pub on_leave: bool,
     pub active: bool,
+    /// Also send to the user's devices with Web Push.
+    pub push: bool,
     pub webhook_url: Option<String>,
     pub webhook_secret: Option<String>,
     pub webhook_failures: i32,
@@ -63,13 +65,14 @@ pub struct AlertPatch {
     pub on_enter: Option<bool>,
     pub on_leave: Option<bool>,
     pub active: Option<bool>,
+    pub push: Option<bool>,
     /// `Some(None)` removes the webhook.
     pub webhook: Option<Option<(String, String)>>,
 }
 
 const SELECT: &str =
     "SELECT a.id, a.user_id, a.screen_id, s.slug, s.name, s.definition, a.on_enter,
-    a.on_leave, a.active, a.webhook_url, a.webhook_secret, a.webhook_failures, a.webhook_error,
+    a.on_leave, a.active, a.push, a.webhook_url, a.webhook_secret, a.webhook_failures, a.webhook_error,
     a.created_at
     FROM alerts a JOIN screens s ON s.id = a.screen_id";
 
@@ -84,6 +87,7 @@ fn alert(r: &sqlx::postgres::PgRow) -> Result<Alert, StoreError> {
         on_enter: r.try_get("on_enter")?,
         on_leave: r.try_get("on_leave")?,
         active: r.try_get("active")?,
+        push: r.try_get("push")?,
         webhook_url: r.try_get("webhook_url")?,
         webhook_secret: r.try_get("webhook_secret")?,
         webhook_failures: r.try_get("webhook_failures")?,
@@ -167,7 +171,8 @@ impl Store {
                webhook_url = CASE WHEN $6 THEN $7 ELSE webhook_url END,
                webhook_secret = CASE WHEN $6 THEN $8 ELSE webhook_secret END,
                webhook_failures = CASE WHEN $6 THEN 0 ELSE webhook_failures END,
-               webhook_error = CASE WHEN $6 THEN NULL ELSE webhook_error END
+               webhook_error = CASE WHEN $6 THEN NULL ELSE webhook_error END,
+               push = coalesce($9, push)
              WHERE id = $1 AND user_id = $2",
         )
         .bind(id)
@@ -178,6 +183,7 @@ impl Store {
         .bind(set_webhook)
         .bind(url)
         .bind(secret)
+        .bind(patch.push)
         .execute(&self.pool)
         .await?;
         self.alert(user_id, id).await
