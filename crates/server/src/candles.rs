@@ -86,7 +86,15 @@ impl Charts {
         if let Some(hit) = self.lookup(&key) {
             return Ok(hit);
         }
+        let asked_at = time::OffsetDateTime::now_utc().unix_timestamp() * 1000;
         let fetched = venue.candles(&pair.native, interval, limit, end).await;
+        // Exchanges whose live bars are built from trades (Coinbase) start
+        // the open bar from the newest REST candle.
+        if let (None, Ok(candles), Some(hub)) = (end, &fetched, self.hubs.get(&pair.exchange))
+            && let Some(last) = candles.last()
+        {
+            hub.seed(&pair.native, interval, *last, asked_at);
+        }
         let candles = match fetched {
             Ok(candles) if !candles.is_empty() => candles,
             other => match self.stored(pair, interval, limit, end).await {

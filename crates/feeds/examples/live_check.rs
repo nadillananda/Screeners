@@ -1,7 +1,7 @@
 //! Checks exchange adapters against the real exchanges.
 //!
 //! ```sh
-//! cargo run -p screeners-feeds --example live_check -- binance okx bybit kraken
+//! cargo run -p screeners-feeds --example live_check -- binance okx bybit kraken coinbase
 //! ```
 //!
 //! For each exchange it runs the real feed for a short while (pairs,
@@ -11,11 +11,11 @@
 //! restrictions are reported but do not fail the run: CI machines sit in
 //! regions that some exchanges refuse.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use screeners_core::{Exchange, Interval, MarketEvent};
+use screeners_core::{Exchange, Interval, MarketEvent, Pair};
 use screeners_feeds::hub::{HubEvent, KlineHub};
 use screeners_feeds::spot::SpotConfig;
 use screeners_feeds::{ErrorChain, FeedError, Venue, VenueConfig};
@@ -65,6 +65,13 @@ async fn main() {
     }
 }
 
+fn unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or_default()
+}
+
 /// Network-level failures and regional refusals are not adapter bugs.
 fn classify(err: &FeedError) -> Verdict {
     let text = ErrorChain(err).to_string();
@@ -96,11 +103,6 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
         Ok(Err(err)) => return (classify(&err), details),
         Err(_) => return (Verdict::Blocked("timed out listing pairs".into()), details),
     };
-    let btc = pairs
-        .iter()
-        .find(|p| p.base == "BTC" && (p.quote == "USDT" || p.quote == "USD"))
-        .cloned()
-        .or_else(|| pairs.first().cloned());
     let _ = writeln!(details, "pairs: {}", pairs.len());
 
     // 2. The whole feed for a short while.
@@ -113,11 +115,15 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
     };
     let feed = tokio::spawn(venue.clone().run(spot, tx));
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut volumes: HashMap<String, f64> = HashMap::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(FEED_SECONDS);
     while let Ok(Some(event)) = tokio::time::timeout_at(deadline, rx.recv()).await {
         let kind = match event {
             MarketEvent::Listing(_) => "listing",
-            MarketEvent::Ticker { .. } => "ticker",
+            MarketEvent::Ticker { pair_id, ticker } => {
+                volumes.insert(pair_id, ticker.quote_volume_24h);
+                "ticker"
+            }
             MarketEvent::Candle { closed: true, .. } => "closed candle",
             MarketEvent::Candle { .. } => "live candle",
             MarketEvent::Backfill { .. } => "backfill",
@@ -134,7 +140,15 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
         }
     }
 
-    // 3. History paging and a chart stream on one pair.
+    // 3. History paging and a chart stream on the busiest BTC pair, so a
+    // quiet market does not look like a broken stream.
+    let volume = |p: &&Pair| volumes.get(&p.id()).copied().unwrap_or(0.0);
+    let btc = pairs
+        .iter()
+        .filter(|p| p.base == "BTC")
+        .max_by(|a, b| volume(a).total_cmp(&volume(b)))
+        .or_else(|| pairs.first())
+        .cloned();
     let Some(pair) = btc else { return (Verdict::Ok, details) };
     match venue.candles(&pair.native, Interval::H1, 100, None).await {
         Ok(recent) if !recent.is_empty() => {
@@ -154,21 +168,35 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
     let hub = KlineHub::spawn(venue.kline_protocol(), 4);
     match hub.watch(&pair.native, Interval::M1).await {
         Some(mut watch) => {
-            let got = timeout(Duration::from_secs(30), async {
-                loop {
-                    match watch.events.recv().await {
-                        Ok(HubEvent::Candle { candle, .. }) => break Some(candle.close),
-                        Ok(HubEvent::Reconnected) => {}
-                        Err(_) => break None,
-                    }
+            // Like the chart service: the newest REST page seeds exchanges
+            // whose live bars are built from trades.
+            let asked_at = unix_ms();
+            if let Ok(recent) = venue.candles(&pair.native, Interval::M1, 5, None).await
+                && let Some(last) = recent.last()
+            {
+                hub.seed(&pair.native, Interval::M1, *last, asked_at);
+            }
+            // Up to 30 s for the first candle, then a few more seconds to see
+            // whether updates keep coming.
+            let mut seen: Vec<f64> = Vec::new();
+            let mut wait = Duration::from_secs(30);
+            while seen.len() < 5 {
+                match timeout(wait, watch.events.recv()).await {
+                    Ok(Ok(HubEvent::Candle { candle, .. })) => seen.push(candle.close),
+                    Ok(Ok(HubEvent::Reconnected)) => continue,
+                    _ => break,
                 }
-            })
-            .await;
-            match got {
-                Ok(Some(close)) => {
-                    let _ = writeln!(details, "chart stream: live 1m close {close}");
+                wait = Duration::from_secs(10);
+            }
+            match seen.last() {
+                Some(close) => {
+                    let _ = writeln!(
+                        details,
+                        "chart stream: {} live 1m updates, last close {close}",
+                        seen.len()
+                    );
                 }
-                _ => {
+                None => {
                     return (
                         Verdict::Broken("chart stream sent no candle in 30 s".into()),
                         details,

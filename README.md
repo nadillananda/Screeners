@@ -17,8 +17,8 @@ full chart with indicators and drawing tools. Everything updates live.
 ![A BTC/USDT chart on the 4 hour timeframe with a Fibonacci retracement, a trend line, EMAs, RSI and MACD](docs/assets/chart.jpg)
 
 > Status: early but usable. The screener, charts, share links, passkey
-> accounts and alerts work. OKX, Bybit and Kraken are built but off by
-> default; see the [roadmap](docs/PRD.md#15-milestones).
+> accounts and alerts work. OKX, Bybit, Kraken and Coinbase are built but
+> off by default; see the [roadmap](docs/PRD.md#15-milestones).
 
 ## What you can do
 
@@ -87,8 +87,8 @@ fill in once history has loaded. If port 8080 is taken, run
 `WEB_PORT=8088 docker compose up --build` instead.
 
 Prices come from Binance's public market-data hosts by default. To add OKX,
-Bybit or Kraken, set `EXCHANGES=binance,okx,bybit,kraken`. On a server, set
-`PUBLIC_URL` to the address people open (for example
+Bybit, Kraken or Coinbase, set `EXCHANGES=binance,okx,bybit,kraken,coinbase`.
+On a server, set `PUBLIC_URL` to the address people open (for example
 `https://screeners.example.com`): passkeys only work on that address. All
 settings are listed in `.env.example`.
 
@@ -120,7 +120,7 @@ TypeScript protocol types after you change Rust message types.
 
 ```
 crates/core     types, indicators, screens, protocol (no I/O)
-crates/feeds    shared spot runner, Binance, OKX, Bybit and Kraken adapters, candle hub
+crates/feeds    shared spot runner, Binance, OKX, Bybit, Kraken and Coinbase adapters, candle hub
 crates/engine   live state, snapshots, per-client views, market summary
 crates/store    PostgreSQL and migrations
 crates/server   the binary: HTTP, WebSocket, passkeys, alerts, candle cache, limits

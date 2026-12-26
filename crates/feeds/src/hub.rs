@@ -46,6 +46,13 @@ pub trait StreamProtocol: Send + Sync + 'static {
     fn keepalive(&self) -> Option<(Duration, String)> {
         None
     }
+    /// The newest REST candle of a stream, fetched at `as_of_ms`. Exchanges
+    /// whose live bars are built from trades use it for the part of the bar
+    /// that traded before the stream was watched. Returns updates to send
+    /// right away.
+    fn seed(&self, _name: &str, _candle: Candle, _as_of_ms: i64) -> Vec<(String, Candle, bool)> {
+        Vec::new()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -80,6 +87,7 @@ impl Drop for Release {
 enum Cmd {
     Watch { name: String, reply: oneshot::Sender<Option<broadcast::Receiver<HubEvent>>> },
     Release(String),
+    Seed { name: String, candle: Candle, as_of_ms: i64 },
 }
 
 /// Handle to a hub task. Cheap to clone. The task stops when every handle
@@ -105,6 +113,14 @@ impl KlineHub {
         self.cmds.send(Cmd::Watch { name: name.clone(), reply }).ok()?;
         let events = rx.await.ok()??;
         Some(KlineWatch { events, _release: Release { name, cmds: self.cmds.clone() } })
+    }
+
+    /// Hands the newest REST candle of a stream to the protocol (see
+    /// [`StreamProtocol::seed`]). `as_of_ms` is when the request was sent.
+    pub fn seed(&self, native: &str, interval: Interval, candle: Candle, as_of_ms: i64) {
+        let name = self.protocol.stream_name(native, interval);
+        // A stopped hub has nobody to tell.
+        let _ = self.cmds.send(Cmd::Seed { name, candle, as_of_ms });
     }
 }
 
@@ -256,6 +272,11 @@ async fn run(
                     let _ = reply.send(reg.watch(name));
                 }
                 Some(Cmd::Release(name)) => reg.release(&name),
+                Some(Cmd::Seed { name, candle, as_of_ms }) => {
+                    for (name, candle, closed) in protocol.seed(&name, candle, as_of_ms) {
+                        reg.publish(&name, HubEvent::Candle { candle, closed });
+                    }
+                }
                 None => break,
             },
             msg = next_message(&mut ws) => match msg {
