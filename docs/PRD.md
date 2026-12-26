@@ -235,9 +235,9 @@ built: it would need outbound email, and synced passkeys cover most people.
 
 ### F9. Alerts (P2)
 
-Status: shipped (ADR 0011): server-side checks, live in-page alerts,
-desktop notifications while a tab is open, and signed webhooks. Web Push
-for when no tab is open is still to do.
+Status: shipped (ADR 0011, ADR 0015): server-side checks, live in-page
+alerts, Web Push to every browser the user turned it on in (even with no
+tab open), and signed webhooks. Push can be turned off per alert.
 
 - Notify when a coin enters or leaves a screen. Delivery by browser push and
   webhook. Evaluated on the server.
@@ -384,6 +384,9 @@ Details, crate boundaries and the folder layout are in
 | GET, DELETE | `/api/v1/me/screens`, `/{slug}` | The user's saved screens |
 | GET, POST, PATCH, DELETE | `/api/v1/me/alerts`, `/{id}` | Alerts and their webhooks |
 | GET | `/api/v1/me/alerts/events?limit=` | What alerts fired, newest first |
+| GET | `/api/v1/push/key` | The server's VAPID public key, for subscribing |
+| GET, POST, DELETE | `/api/v1/me/push`, `DELETE /api/v1/me/push/{id}` | Browsers with push on: list, add this one, remove |
+| POST | `/api/v1/me/push/test` | Send a test notification to every browser of the user |
 
 Writes need a matching `Origin` header (see section 12). Sign-up and
 sign-in have their own stricter per-IP limit.
@@ -424,6 +427,10 @@ TypeScript types are generated from it with `ts-rs`.
   SameSite=Lax` session cookies, only a SHA-256 hash of each
   session token stored. Every state-changing request must carry a matching
   `Origin`; a request with the session cookie and no `Origin` is refused.
+- **Web Push**: messages encrypted per browser (RFC 8291) and signed with
+  the server's VAPID key (RFC 8292). Push service URLs get the same address
+  checks as webhooks. Subscriptions belong to a sign-in session and end
+  with it (ADR 0015).
 - **Webhooks**: https only, every resolved address must be public, the
   connection is pinned to the checked address, no redirects, short
   timeouts, signed with a per-alert secret (ADR 0011).
@@ -444,7 +451,8 @@ TypeScript types are generated from it with `ts-rs`.
 | 1m candles | TimescaleDB hypertable | 30 days, compressed after 2 days |
 | 1h and 1d candles | Continuous aggregates | Kept indefinitely |
 | Users, passkeys, screens, synced settings, alerts | PostgreSQL | Until the user deletes them |
-| Sessions | PostgreSQL | 30 days; expired rows removed hourly |
+| Sessions | PostgreSQL | 30 days from last use, a year at most; expired rows removed hourly |
+| Push subscriptions | PostgreSQL | Until the session that made them ends, or the push service drops them |
 | Alert events | PostgreSQL | 30 days |
 | Rate-limit counters | Server memory (Valkey once there are several nodes) | One minute windows |
 
@@ -473,7 +481,7 @@ Backups: daily `pg_dump` in the reference deployment, documented in
 | M3 Persistence | Postgres, saved screens, share links, columns (F3, F5), candle storage | Done |
 | M4 Accounts and chart | Chart (F6), watchlists (F7), passkeys and sync (F8), alerts (F9) | Done: passkey, sync and alert flows tested end to end in a browser |
 | M5 1.0 | More exchanges (OKX, Kraken and Coinbase pass the live check, Bybit needs a non-US runner), multi-timeframe, hardening | Live check green for each exchange, load test at 5,000 clients, docs complete |
-| Later | Web Push alerts, email sign-in fallback, merged multi-exchange rows, WASM previews | |
+| Later | Email sign-in fallback, merged multi-exchange rows, WASM previews | |
 
 ## 16. How we measure success
 
