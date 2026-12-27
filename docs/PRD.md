@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | v0.3: passkey accounts, sync, alerts, column layout and candle storage shipped; OKX, Bybit, Kraken and Coinbase adapters built (off by default) |
+| Status | v0.3 shipped: passkey accounts, sync, alerts, column layout and candle storage; OKX, Bybit, Kraken and Coinbase adapters built (off by default). 0.4 in progress: [PRD-0.4.md](PRD-0.4.md) |
 | Owner | @nadillananda |
-| Last updated | 2026-12-23 |
+| Last updated | 2026-12-27 |
 | License | MPL-2.0 (ADR 0013) |
 
 ## 1. Summary
@@ -51,7 +51,8 @@ Market data comes straight from public exchange APIs.
 ### Non-goals (for 1.0)
 
 - Order placement, exchange API keys or anything that touches user funds.
-- Stocks, forex or futures. Crypto spot only for now.
+- Stocks and forex. Futures appear only as read-only market data
+  (funding, open interest, liquidations) from 0.4 on (ADR 0019).
 - Pine Script or any other scripting language. The chart has a large set
   of built-in indicators and drawing tools instead (F6).
 - Social features (ideas, comments, follows).
@@ -293,7 +294,9 @@ screener can filter by exchange.
 | Binance spot | Default feed: 24h mini tickers for all pairs, klines for the top N pairs by volume | WebSocket, REST for backfill |
 | OKX, Bybit, Kraken spot | Built, off by default (`EXCHANGES`) | WebSocket, REST for backfill; Bybit tickers by REST polling |
 | Coinbase Exchange spot | Built, off by default (`EXCHANGES`); live candles built from trades (ADR 0014) | WebSocket tickers and trades, REST for backfill |
-| CoinGecko (free tier) | Market cap and coin metadata, refreshed every 10 minutes | REST |
+| CoinGecko (free tier) | Market cap, rank and global numbers, refreshed every 10 minutes (ADR 0018) | REST |
+| alternative.me | Crypto Fear & Greed Index, hourly (ADR 0018) | REST |
+| Hyperliquid, Binance USDⓈ-M, OKX, Bybit futures | Read-only funding, open interest, liquidations, long/short (ADR 0019) | REST, WebSocket for liquidations |
 
 Only public, unauthenticated endpoints. Each adapter must document the
 exchange's published rate limits and stay under 50% of them. For Binance we
@@ -514,7 +517,8 @@ Backups: daily `pg_dump` in the reference deployment, documented in
 | M3 Persistence | Postgres, saved screens, share links, columns (F3, F5), candle storage | Done |
 | M4 Accounts and chart | Chart (F6), watchlists (F7), passkeys and sync (F8), alerts (F9) | Done: passkey, sync and alert flows tested end to end in a browser |
 | M5 1.0 | More exchanges (OKX, Kraken and Coinbase pass the live check, Bybit needs a non-US runner), multi-timeframe, hardening | Live check green for each exchange, load test at 5,000 clients, docs complete |
-| Later | Merged multi-exchange rows, WASM previews | |
+| M6 0.4 | QA fixes, multi-timeframe columns, market cap, heatmaps, order book, futures data ([PRD-0.4.md](PRD-0.4.md)) | Every P0 item done; QA scripts pass |
+| Later | WASM previews | |
 
 ## 16. How we measure success
 
@@ -539,9 +543,10 @@ Backups: daily `pg_dump` in the reference deployment, documented in
 
 1. Should the MVP include a hosted public demo, and who pays for it?
 2. Do we merge the same coin across exchanges by default in 1.0, or keep one
-   row per exchange?
+   row per exchange? *Answered in 0.4: one row per pair by default, with a
+   "One row per coin" switch (PRD-0.4 B3).*
 3. Is CoinGecko's free tier enough for market cap, or do we skip market cap
-   until 1.0?
+   until 1.0? *Answered: it is (ADR 0018).*
 4. Do we want a WASM build of `screeners-core` in 1.0 so filters can preview
    offline?
 
