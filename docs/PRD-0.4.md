@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Approved to build on 2026-12-27; in progress |
+| Status | Approved to build on 2026-12-27; in progress (phase 1 done) |
 | Owner | @nadillananda |
 | Written | 2026-12-27, from the QA pass of the same day |
 | Builds on | [PRD.md](PRD.md), the main product requirements |
@@ -45,27 +45,28 @@ Defaults picked for this release. Each is easy to change; say so in review.
 
 | ID | Item | Priority | Phase | Status |
 |---|---|---|---|---|
-| A1 | Show the TradingView credit on charts | P0 | 1 | Planned |
-| A2 | Highlight the timeframe from a link | P1 | 1 | Planned |
-| A3 | Reach every row, not only the first 100 | P0 | 1 | Planned |
-| A4 | Prices with the exchange's own decimals | P1 | 1 | Planned |
-| A5 | No "No coins match" while the server starts | P1 | 1 | Planned |
-| A6 | Show clearly when the connection is lost | P1 | 1 | Planned |
-| A7 | Chart toolbar fits on one row | P1 | 1 | Planned |
-| A8 | Keep focus inside open dialogs | P1 | 1 | Planned |
-| A9 | Legend values for a new indicator right away | P2 | 1 | Planned |
-| A10 | No error when full screen is refused | P2 | 1 | Planned |
-| A11 | Exact matches first in coin search | P2 | 1 | Planned |
-| A12 | Helpful page for an unknown pair | P2 | 1 | Planned |
-| A13 | Reject control characters in screen names | P2 | 1 | Planned |
-| A14 | JSON for every API error | P2 | 1 | Planned |
-| A15 | Real robots.txt, icons and web app manifest | P1 | 1 | Planned |
-| A16 | Cache headers that survive a deploy | P1 | 1 | Planned |
-| A17 | No 401 errors in the console when signed out | P2 | 1 | Planned |
-| A18 | Light theme green meets contrast minimum | P2 | 1 | Planned |
-| A19 | Button names on phones, a heading per page | P2 | 1 | Planned |
-| A20 | Drop dead pairs, hide stablecoins and fiat | P1 | 1 | Planned |
-| A21 | Clear quote tabs | P2 | 1 | Planned |
+| A1 | Show the TradingView credit on charts | P0 | 1 | Done |
+| A2 | Highlight the timeframe from a link | P1 | 1 | Done |
+| A3 | Reach every row, not only the first 100 | P0 | 1 | Done |
+| A4 | Prices with the exchange's own decimals | P1 | 1 | Done |
+| A5 | No "No coins match" while the server starts | P1 | 1 | Done |
+| A6 | Show clearly when the connection is lost | P1 | 1 | Done |
+| A7 | Chart toolbar fits on one row | P1 | 1 | Done |
+| A8 | Keep focus inside open dialogs | P1 | 1 | Done |
+| A9 | Legend values for a new indicator right away | P2 | 1 | Done |
+| A10 | No error when full screen is refused | P2 | 1 | Done |
+| A11 | Exact matches first in coin search | P2 | 1 | Done |
+| A12 | Helpful page for an unknown pair | P2 | 1 | Done |
+| A13 | Reject control characters in screen names | P2 | 1 | Done |
+| A14 | JSON for every API error | P2 | 1 | Done |
+| A15 | Real robots.txt, icons and web app manifest | P1 | 1 | Done |
+| A16 | Cache headers that survive a deploy | P1 | 1 | Done |
+| A17 | No 401 errors in the console when signed out | P2 | 1 | Done |
+| A18 | Light theme green meets contrast minimum | P2 | 1 | Done |
+| A19 | Button names on phones, a heading per page | P2 | 1 | Done |
+| A20 | Drop dead pairs, hide stablecoins and fiat | P1 | 1 | Done |
+| A21 | Clear quote tabs | P2 | 1 | Done |
+| A22 | Startup no longer times out on Binance's pair list | P1 | 1 | Done |
 | B1 | Screener shortcut list and row density | P1 | 3 | Planned |
 | B2 | Indicators on 15m, 1h, 4h and 1d | P0 | 2 | Planned |
 | B3 | One row per coin | P1 | 3 | Planned |
@@ -119,9 +120,10 @@ Done when: every Binance pair can be reached.
 
 **A4. Prices from 1 upward always show 2 decimals (P1).** Every stablecoin
 reads 1.00. Each exchange adapter will read the pair's tick size, and prices
-use that many decimals, as on the exchange. Without a tick size we show at
-least 4 significant digits.
-Done when: USDC/USDT shows four decimals and BTC/USDT still shows two.
+use that many decimals, as on the exchange. Without a tick size we show five
+significant digits from 1 up and four below 1.
+Done when: USDC/USDT shows the exchange's own decimals (five on Binance, like
+1.00054) and BTC/USDT still shows two.
 
 **A5. "No coins match" right after a restart (P1).** For about 4 seconds
 after the server starts, the table is empty and blames the filters. The
@@ -195,6 +197,14 @@ or a gold token. The list lives in one place in `screeners-core`.
 
 **A21. Confusing "USD" tab (P2).** Tabs become All, USDT, USDC, USD and
 Watchlist. "USD" now means pairs quoted in USD only.
+
+**A22. Startup timed out on Binance's pair list (P1).** Found while checking
+A5. Binance's full spot pair list has grown to about 18 MB and took 21
+seconds on our connection, past the 15-second request timeout, so the first
+start attempt always failed and the table appeared after about 25 seconds.
+We now ask only for trading pairs without permission sets (about 2.6 MB, 2
+seconds) and give that one request 60 seconds. The table is ready about 8
+seconds after the server starts.
 
 ## B. Unfinished items from the main PRD
 
@@ -357,7 +367,7 @@ supported region, the Futures page labels their data "not checked live".
 
 | Phase | Items | Pull requests |
 |---|---|---|
-| 1. Fixes | A1 to A21 | |
+| 1. Fixes | A1 to A22 | #22 |
 | 2. Screener columns | B2, C2, C10, D3, B5 | |
 | 3. Coins and the market | C1, C3, C4, C5, B3, C11, B1 | |
 | 4. Chart panels | C6, C7, C8 | |

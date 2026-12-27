@@ -36,7 +36,7 @@ export function ReplayBar(p: Props) {
   }, [p.picking])
 
   return (
-    <div className={styles.replayBar} role="toolbar" aria-label="Replay">
+    <div className={styles.replayBar} role="toolbar" aria-label="Replay controls">
       {p.picking ? (
         <span className={styles.replayHint}>
           Click the bar to start from. Bars after it are hidden until you play them.
