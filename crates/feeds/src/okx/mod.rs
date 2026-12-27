@@ -12,7 +12,7 @@ mod wire;
 use std::sync::Arc;
 use std::time::Duration;
 
-use screeners_core::{Candle, Exchange, Interval, Pair, Ticker};
+use screeners_core::{Candle, Exchange, Interval, Pair, Ticker, decimals_from_tick};
 use serde_json::json;
 
 use self::wire::{Envelope, Instrument, OkxTicker, WsPush, row_to_candle};
@@ -79,6 +79,7 @@ impl SpotApi for Okx {
             .filter(|i| quotes.is_empty() || quotes.contains(&i.quote_ccy))
             .map(|i| Pair {
                 exchange: Exchange::Okx,
+                price_decimals: decimals_from_tick(&i.tick_sz),
                 base: i.base_ccy,
                 quote: i.quote_ccy,
                 native: i.inst_id,
@@ -184,6 +185,7 @@ mod tests {
         let rows = env.into_data().unwrap_or_default();
         assert_eq!(rows[0].inst_id, "BTC-USDT");
         assert_eq!(rows[0].quote_ccy, "USDT");
+        assert_eq!(decimals_from_tick(&rows[1].tick_sz), Some(2));
 
         let env: Envelope<OkxTicker> =
             serde_json::from_str(include_str!("../../tests/fixtures/okx_tickers.json"))

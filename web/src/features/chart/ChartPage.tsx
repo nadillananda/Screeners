@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { icons } from '../../components/icons'
 import ui from '../../components/ui.module.css'
+import { exchangeName } from '../../lib/exchanges'
 import { formatPct, formatPrice, formatVolume, splitPair } from '../../lib/format'
+import type { Exchange } from '../../lib/protocol/Exchange'
 import type { Interval } from '../../lib/protocol/Interval'
 import type { Row } from '../../lib/protocol/Row'
 import type { Screen } from '../../lib/protocol/Screen'
@@ -90,7 +92,7 @@ export function ChartPage({ pairId, tf }: Props) {
   }, [pairId])
 
   useEffect(() => {
-    document.title = `${base}/${quote}${row ? ` ${formatPrice(row.price)}` : ''} · Screeners`
+    document.title = `${base}/${quote}${row ? ` ${formatPrice(row.price, row.price_decimals)}` : ''} · Screeners`
     return () => {
       document.title = 'Screeners'
     }
@@ -195,7 +197,7 @@ export function ChartPage({ pairId, tf }: Props) {
     }
     const price = row?.price ?? ctrl?.data[ctrl.data.length - 1]?.close
     const above = price == null || level > price
-    const name = `${base}/${quote} ${above ? 'above' : 'below'} ${formatPrice(level)}`
+    const name = `${base}/${quote} ${above ? 'above' : 'below'} ${formatPrice(level, row?.price_decimals)}`
     const screen: Screen = {
       conditions: [{ field: 'price', rule: { op: above ? 'gt' : 'lt', value: level } }],
       quotes: [],
@@ -203,6 +205,7 @@ export function ChartPage({ pairId, tf }: Props) {
       exchanges: [],
       sort: { field: 'price', dir: 'desc' },
       limit: 10,
+      hide_stables: false,
     }
     try {
       await useAlertsStore.getState().create({ name, screen, onEnter: true, onLeave: false })
@@ -233,9 +236,15 @@ export function ChartPage({ pairId, tf }: Props) {
   }
 
   const toggleFullscreen = () => {
-    if (document.fullscreenElement) void document.exitFullscreen()
-    else void page.current?.requestFullscreen?.()
+    const done = document.fullscreenElement
+      ? document.exitFullscreen()
+      : page.current?.requestFullscreen?.()
+    // iPhones have no full screen API, and other browsers can refuse.
+    if (!done) showToast('Full screen is not available here.')
+    else done.catch(() => showToast('Full screen is not available here.'))
   }
+
+  useEffect(() => ctrl?.setPriceDecimals(row?.price_decimals ?? null), [ctrl, row?.price_decimals])
 
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement != null)
@@ -353,7 +362,7 @@ export function ChartPage({ pairId, tf }: Props) {
           <dl className={styles.stats}>
             <div>
               <dt className="visually-hidden">Last price</dt>
-              <dd className={styles.lastPrice}>{formatPrice(row.price)}</dd>
+              <dd className={styles.lastPrice}>{formatPrice(row.price, row.price_decimals)}</dd>
             </div>
             <div>
               <dt>24h</dt>
@@ -377,6 +386,7 @@ export function ChartPage({ pairId, tf }: Props) {
       </header>
 
       <ChartToolbar
+        interval={interval}
         onIndicators={() => setDialog({ focus: null })}
         onScreenshot={screenshot}
         onReset={() => ctrl?.resetView()}
@@ -408,6 +418,7 @@ export function ChartPage({ pairId, tf }: Props) {
           />
           <Legend
             ctrl={ctrl}
+            decimals={row?.price_decimals ?? null}
             title={`${base}/${quote} · ${intervalLabel} · ${exchange}`}
             onEdit={(id) => setDialog({ focus: id })}
           />
@@ -442,7 +453,19 @@ export function ChartPage({ pairId, tf }: Props) {
           )}
           {(status.loading || status.error) && (
             <div className={styles.overlay} role="status">
-              {status.error ? (
+              {status.notFound ? (
+                <>
+                  <p>
+                    {base}/{quote} is not listed on {exchangeName(exchange as Exchange)}.
+                  </p>
+                  <p className={styles.overlayHint}>
+                    Pick another coin from the list, or go back to the screener.
+                  </p>
+                  <button type="button" className={ui.button} onClick={() => navigate({})}>
+                    Back to the screener
+                  </button>
+                </>
+              ) : status.error ? (
                 <>
                   <p>Could not load the chart: {status.error}</p>
                   <button

@@ -153,13 +153,13 @@ mod tests {
     fn msgpack_round_trip() {
         let msg = ClientMessage::Subscribe {
             screen: Screen {
-                conditions: vec![],
                 quotes: vec!["USDT".into()],
-                ids: vec![],
                 exchanges: vec![Exchange::Kraken],
                 search: Some("btc".into()),
                 sort: Sort { field: Field::Change24hPct, dir: SortDir::Desc },
                 limit: 50,
+                hide_stables: true,
+                ..Screen::default()
             },
         };
         let bytes = rmp_serde::to_vec_named(&msg).unwrap_or_default();

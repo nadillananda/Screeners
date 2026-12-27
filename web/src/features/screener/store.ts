@@ -9,7 +9,7 @@ import type { Screen } from '../../lib/protocol/Screen'
 import { load, save } from '../../lib/storage'
 import type { StreamStatus } from '../../workers/messages'
 import { ALL_COLUMN_IDS } from './columnMeta'
-import { DEFAULT_SCREEN, MAX_CONDITIONS } from './fields'
+import { DEFAULT_SCREEN, MAX_CONDITIONS, MAX_ROWS } from './fields'
 import {
   type ColumnLayout,
   EMPTY_LAYOUT,
@@ -53,6 +53,12 @@ interface ScreenerState {
   layoutOwned: boolean
   rows: Row[]
   total: number
+  /** A table has arrived since the page loaded. */
+  loaded: boolean
+  /** A table has arrived since the stream last (re)connected. */
+  fresh: boolean
+  /** When the live connection dropped, for the offline notice. */
+  lostAt: number | null
   status: StreamStatus
   error: string | null
   summary: MarketSummary | null
@@ -60,6 +66,9 @@ interface ScreenerState {
   applyPreset: (preset: Preset) => void
   loadShared: (name: string, screen: Screen, layout?: unknown) => void
   setQuotes: (quotes: string[]) => void
+  setHideStables: (hide: boolean) => void
+  /** Rows to ask for; "Show more" raises it. Keeps the preset selected. */
+  setLimit: (limit: number) => void
   setExchanges: (exchanges: Exchange[]) => void
   addCondition: (condition: Condition) => void
   removeCondition: (index: number) => void
@@ -115,6 +124,9 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     layoutOwned: true,
     rows: [],
     total: 0,
+    loaded: false,
+    fresh: false,
+    lostAt: null,
     status: 'connecting',
     error: null,
     summary: null,
@@ -124,7 +136,13 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     loadShared: (name, screen, layout) => {
       update({
         // Older shared links predate the exchange filter.
-        base: { ...screen, exchanges: screen.exchanges ?? [], ids: [], search: undefined },
+        base: {
+          ...screen,
+          exchanges: screen.exchanges ?? [],
+          hide_stables: screen.hide_stables ?? false,
+          ids: [],
+          search: undefined,
+        },
         activePreset: null,
         sharedName: name,
       })
@@ -133,6 +151,9 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       }
     },
     setQuotes: (quotes) => edit((s) => ({ ...s, quotes })),
+    setHideStables: (hide) => edit((s) => ({ ...s, hide_stables: hide })),
+    setLimit: (limit) =>
+      update({ base: { ...get().base, limit: Math.max(1, Math.min(MAX_ROWS, limit)) } }),
     setExchanges: (exchanges) => edit((s) => ({ ...s, exchanges })),
     addCondition: (condition) =>
       edit((s) =>
@@ -172,8 +193,13 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       save(LAYOUT_KEY, clean)
       set({ layout: clean, layoutOwned: true })
     },
-    receiveRows: (rows, total) => set({ rows, total }),
-    setStatus: (status) => set({ status }),
+    receiveRows: (rows, total) => set({ rows, total, loaded: true, fresh: true, lostAt: null }),
+    setStatus: (status) =>
+      set((s) =>
+        status === 'live'
+          ? { status }
+          : { status, fresh: false, lostAt: s.loaded ? (s.lostAt ?? Date.now()) : null },
+      ),
     setError: (error) => set({ error }),
     setSummary: (summary) => set({ summary }),
   }

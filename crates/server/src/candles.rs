@@ -201,6 +201,7 @@ mod tests {
             base: "BTC".into(),
             quote: "USD".into(),
             native: "BTC/USD".into(),
+            price_decimals: None,
         };
         assert!(matches!(
             charts().candles(&pair, Interval::H1, 10, None).await,

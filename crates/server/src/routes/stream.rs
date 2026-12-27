@@ -350,6 +350,7 @@ mod tests {
             base: row.base.clone(),
             quote: row.quote.clone(),
             native: format!("{}{}", row.base, row.quote),
+            price_decimals: None,
         };
         let summary = screeners_core::summarize(std::slice::from_ref(&row));
         Snapshot {
@@ -368,6 +369,7 @@ mod tests {
             base: "BTC".into(),
             quote: "USDT".into(),
             price: 1.0,
+            price_decimals: None,
             change_24h_pct: 1.0,
             quote_volume_24h: 1.0,
             rsi14: None,

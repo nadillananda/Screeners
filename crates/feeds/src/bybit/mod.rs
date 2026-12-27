@@ -11,7 +11,7 @@ mod wire;
 use std::sync::Arc;
 use std::time::Duration;
 
-use screeners_core::{Candle, Exchange, Interval, Pair, Ticker};
+use screeners_core::{Candle, Exchange, Interval, Pair, Ticker, decimals_from_tick};
 use serde_json::json;
 
 use self::wire::{BybitTicker, Envelope, Instrument, Kline, ListResult, WsKline, row_to_candle};
@@ -84,6 +84,10 @@ impl SpotApi for Bybit {
                     .filter(|i| quotes.is_empty() || quotes.contains(&i.quote_coin))
                     .map(|i| Pair {
                         exchange: Exchange::Bybit,
+                        price_decimals: i
+                            .price_filter
+                            .as_ref()
+                            .and_then(|f| decimals_from_tick(&f.tick_size)),
                         base: i.base_coin,
                         quote: i.quote_coin,
                         native: i.symbol,
@@ -188,6 +192,8 @@ mod tests {
         let pairs: ListResult<Instrument> =
             fixture(include_str!("../../tests/fixtures/bybit_instruments.json"));
         assert_eq!(pairs.list[0].symbol, "BTCUSDT");
+        let tick = pairs.list[0].price_filter.as_ref().map(|f| f.tick_size.as_str());
+        assert_eq!(tick.and_then(decimals_from_tick), Some(2));
         assert_eq!(pairs.next_page_cursor.as_deref(), Some(""));
 
         let tickers: ListResult<BybitTicker> =

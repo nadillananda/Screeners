@@ -21,7 +21,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use screeners_core::{Candle, Exchange, Interval, MarketEvent, Pair, Ticker};
+use screeners_core::{Candle, Exchange, Interval, MarketEvent, Pair, Ticker, decimals_from_tick};
 use serde_json::json;
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
@@ -160,6 +160,7 @@ impl SpotApi for Coinbase {
             .filter(|p| quotes.is_empty() || quotes.contains(&p.quote_currency))
             .map(|p| Pair {
                 exchange: Exchange::Coinbase,
+                price_decimals: decimals_from_tick(&p.quote_increment),
                 base: p.base_currency,
                 quote: p.quote_currency,
                 native: p.id,
@@ -323,6 +324,7 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{e}"));
         let ids: Vec<&str> = rows.iter().filter(|p| p.tradable()).map(|p| p.id.as_str()).collect();
         assert_eq!(ids, ["BTC-USD", "ETH-USDT", "BTC-EUR"]);
+        assert_eq!(decimals_from_tick(&rows[0].quote_increment), Some(2));
     }
 
     #[test]

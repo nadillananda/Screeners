@@ -99,6 +99,7 @@ mod tests {
             base: base.into(),
             quote: quote.into(),
             price: 10.0,
+            price_decimals: None,
             change_24h_pct: change,
             quote_volume_24h: 100.0,
             rsi14: rsi,

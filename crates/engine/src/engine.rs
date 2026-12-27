@@ -6,7 +6,7 @@ use screeners_core::{
     Candle, Exchange, Interval, MarketEvent, MarketSummary, Pair, Row, summarize,
 };
 use tokio::sync::{mpsc, watch};
-use tokio::time::MissedTickBehavior;
+use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::state::PairState;
 
@@ -30,6 +30,11 @@ impl Default for EngineConfig {
         }
     }
 }
+
+/// How long to hold back the first snapshot while it would still be empty.
+/// Clients connecting during startup then wait for real rows instead of
+/// showing an empty table that blames their filters.
+const FIRST_ROWS_WAIT: Duration = Duration::from_secs(30);
 
 /// A closed candle on its way to storage: pair id and candle.
 pub type StoredCandle = (String, Candle);
@@ -55,6 +60,7 @@ pub struct Engine {
     connected: Vec<Exchange>,
     seq: u64,
     dirty: bool,
+    started: Instant,
     tx: watch::Sender<Arc<Snapshot>>,
     sink: Option<mpsc::Sender<StoredCandle>>,
 }
@@ -69,6 +75,7 @@ impl Engine {
             connected: Vec::new(),
             seq: 0,
             dirty: false,
+            started: Instant::now(),
             tx,
             sink: None,
         };
@@ -152,9 +159,13 @@ impl Engine {
         if !self.dirty {
             return;
         }
+        let rows: Vec<Row> = self.pairs.values().filter_map(|p| p.row(&self.connected)).collect();
+        if self.seq == 0 && rows.is_empty() && self.started.elapsed() < FIRST_ROWS_WAIT {
+            // Still dirty, so the next tick tries again.
+            return;
+        }
         self.dirty = false;
         self.seq += 1;
-        let rows: Vec<Row> = self.pairs.values().filter_map(|p| p.row(&self.connected)).collect();
         let snapshot = Snapshot {
             seq: self.seq,
             summary: summarize(&rows),
@@ -190,6 +201,7 @@ mod tests {
             base: "ETH".into(),
             quote: "USDT".into(),
             native: "ETHUSDT".into(),
+            price_decimals: Some(2),
         };
         let pair_id = pair.id();
         tx.send(MarketEvent::Listing(vec![pair])).await.ok();
@@ -218,6 +230,35 @@ mod tests {
 
         tokio::time::advance(Duration::from_secs(2)).await;
         assert!(!rx.has_changed().unwrap_or(true), "no events, no new snapshot");
+
+        drop(tx);
+        handle.await.ok();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn holds_back_an_empty_first_snapshot() {
+        let (engine, mut rx) = Engine::new(EngineConfig::default());
+        let (tx, events) = mpsc::channel(16);
+        let handle = tokio::spawn(engine.run(events));
+        let pair = Pair {
+            exchange: Exchange::Binance,
+            base: "ETH".into(),
+            quote: "USDT".into(),
+            native: "ETHUSDT".into(),
+            price_decimals: None,
+        };
+        // Listed and connected, but no ticker yet: nothing to show.
+        tx.send(MarketEvent::Listing(vec![pair])).await.ok();
+        tx.send(MarketEvent::Status { exchange: Exchange::Binance, connected: true }).await.ok();
+        tokio::time::advance(Duration::from_secs(5)).await;
+        tokio::task::yield_now().await;
+        assert!(!rx.has_changed().unwrap_or(true), "no empty table while feeds start");
+
+        // After the wait an empty table is better than none.
+        tokio::time::advance(FIRST_ROWS_WAIT).await;
+        rx.changed().await.ok();
+        let snap = rx.borrow_and_update().clone();
+        assert_eq!((snap.seq, snap.rows.len()), (1, 0));
 
         drop(tx);
         handle.await.ok();

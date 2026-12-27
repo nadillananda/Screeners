@@ -14,6 +14,21 @@ use crate::error::ApiError;
 const MAX_NAME_CHARS: usize = 80;
 const MAX_LAYOUT_BYTES: usize = 4096;
 
+/// A screen or alert name: trimmed, 1 to 80 characters, no line breaks or
+/// other control characters (the same rule as display names).
+pub fn clean_screen_name(raw: &str) -> Result<&str, ApiError> {
+    let name = raw.trim();
+    if name.is_empty()
+        || name.chars().count() > MAX_NAME_CHARS
+        || name.chars().any(char::is_control)
+    {
+        return Err(ApiError::BadRequest(format!(
+            "name must be 1 to {MAX_NAME_CHARS} characters, without line breaks"
+        )));
+    }
+    Ok(name)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateScreen {
@@ -54,10 +69,7 @@ pub async fn create(
     Json(body): Json<CreateScreen>,
 ) -> Result<(StatusCode, Json<ScreenOut>), ApiError> {
     let store = state.store.as_ref().ok_or(ApiError::Unavailable("saving screens"))?;
-    let name = body.name.trim();
-    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
-        return Err(ApiError::BadRequest(format!("name must be 1 to {MAX_NAME_CHARS} characters")));
-    }
+    let name = clean_screen_name(&body.name)?;
     body.screen.validate().map_err(|e| ApiError::BadRequest(e.to_string()))?;
     let layout = body.layout.filter(|l| !l.is_null());
     if layout
@@ -81,4 +93,20 @@ pub async fn get(
     }
     let store = state.store.as_ref().ok_or(ApiError::Unavailable("saved screens"))?;
     store.screen_by_slug(&slug).await?.map(|s| Json(s.into())).ok_or(ApiError::NotFound)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_trimmed_and_checked() {
+        assert_eq!(clean_screen_name("  Movers ").ok(), Some("Movers"));
+        assert!(clean_screen_name("").is_err());
+        assert!(clean_screen_name("   ").is_err());
+        assert!(clean_screen_name("a\nb").is_err(), "line break");
+        assert!(clean_screen_name("a\u{7}b").is_err(), "bell character");
+        assert!(clean_screen_name(&"x".repeat(81)).is_err());
+        assert!(clean_screen_name(&"é".repeat(80)).is_ok(), "counts characters, not bytes");
+    }
 }

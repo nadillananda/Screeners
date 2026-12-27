@@ -174,10 +174,14 @@
   opacity: 1;
 }
 
+/* The tint shows the direction and the sign is in the text, so the text
+   itself uses the normal color: colored text on its own tint drops below
+   4.5:1 for big moves. */
 .heatUp,
 .heatDown {
   padding: 2px 6px;
   border-radius: var(--radius-sm);
+  color: var(--text);
 }
 
 .heatUp {
@@ -263,4 +267,43 @@
   padding: var(--space-6);
   color: var(--text-muted);
   text-align: center;
+}
+
+/* Rows wait here while the stream is down or reconnecting. */
+.scroller[data-paused="true"] .body {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+
+.more {
+  position: sticky;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: center;
+  width: min(100%, 100vw);
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--text-muted);
+}
+
+.moreButton {
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.moreButton:hover {
+  background: var(--bg-hover);
+}
+
+.moreButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }

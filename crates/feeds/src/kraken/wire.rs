@@ -31,6 +31,8 @@ pub(super) struct AssetPair {
     pub wsname: Option<String>,
     #[serde(default)]
     pub status: Option<String>,
+    #[serde(default)]
+    pub pair_decimals: Option<u8>,
 }
 
 /// REST ticker: arrays of [today, last 24 hours] for most fields.

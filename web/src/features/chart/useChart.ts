@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useRef, useState } from 'react'
-import { fetchCandles } from '../../lib/api'
+import { ApiError, fetchCandles } from '../../lib/api'
 import { exchangeName } from '../../lib/exchanges'
 import { splitPair } from '../../lib/format'
 import type { Exchange } from '../../lib/protocol/Exchange'
@@ -19,6 +19,8 @@ const PAGE = 500
 export interface ChartStatus {
   loading: boolean
   error: string | null
+  /** The exchange does not list this pair (HTTP 404), so retrying cannot help. */
+  notFound?: boolean
 }
 
 /**
@@ -151,7 +153,10 @@ export function useChart(
         setStatus({ loading: false, error: null })
       })
       .catch((err: Error) => {
-        if (!ac.signal.aborted) setStatus({ loading: false, error: err.message })
+        if (!ac.signal.aborted) {
+          const notFound = err instanceof ApiError && err.status === 404
+          setStatus({ loading: false, error: err.message, notFound })
+        }
       })
 
     ctrl.onNeedOlder(() => {

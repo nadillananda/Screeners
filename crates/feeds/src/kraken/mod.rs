@@ -121,7 +121,13 @@ impl SpotApi for Kraken {
             names.rest_by_symbol.insert(symbol.clone(), p.altname.clone());
             names.symbol_by_key.insert(key, symbol.clone());
             if quotes.is_empty() || quotes.contains(&quote) {
-                out.push(Pair { exchange: Exchange::Kraken, base, quote, native: symbol });
+                out.push(Pair {
+                    exchange: Exchange::Kraken,
+                    base,
+                    quote,
+                    native: symbol,
+                    price_decimals: p.pair_decimals,
+                });
             }
         }
         *self.names.write().unwrap_or_else(PoisonError::into_inner) = names;
@@ -299,6 +305,7 @@ mod tests {
         let pairs = env.into_result().unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(pairs["XXBTZUSD"].wsname.as_deref(), Some("XBT/USD"));
         assert_eq!(pairs["XXBTZUSD"].altname, "XBTUSD");
+        assert_eq!(pairs["XETHZUSD"].pair_decimals, Some(2));
 
         let env: Envelope<HashMap<String, RestTicker>> =
             serde_json::from_str(include_str!("../../tests/fixtures/kraken_ticker.json"))

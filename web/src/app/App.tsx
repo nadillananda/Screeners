@@ -9,6 +9,7 @@ import { useAccountStore } from '../features/account/store'
 import { startAccountSync } from '../features/account/sync'
 import { AlertsButton } from '../features/alerts/AlertsButton'
 import { startAlertFeed } from '../features/alerts/live'
+import { ConnectionNotice } from '../features/screener/ConnectionNotice'
 import { MarketStrip } from '../features/screener/MarketStrip'
 import { ScreenerControls } from '../features/screener/ScreenerControls'
 import { ScreenerTable } from '../features/screener/ScreenerTable'
@@ -135,8 +136,10 @@ export function App() {
         </main>
       ) : (
         <>
+          <h1 className="visually-hidden">Crypto screener</h1>
           <MarketStrip />
           <ScreenerControls presets={presets} onToast={showToast} />
+          <ConnectionNotice />
           <main className={styles.main}>
             <ScreenerTable />
           </main>

@@ -8,6 +8,7 @@ const row = (id: string, price = 1): Row => ({
   base: id,
   quote: 'USDT',
   price,
+  price_decimals: null,
   change_24h_pct: 0,
   quote_volume_24h: 0,
   rsi14: null,

@@ -16,8 +16,6 @@ use crate::auth::{RequireUser, random_token};
 use crate::error::ApiError;
 use crate::webhooks;
 
-const MAX_NAME_CHARS: usize = 80;
-
 fn parts(state: &AppState) -> Result<(&Store, &Alerts), ApiError> {
     match (&state.store, &state.alerts) {
         (Some(store), Some(alerts)) => Ok((store, alerts)),
@@ -121,10 +119,7 @@ pub async fn create(
     Json(body): Json<CreateAlert>,
 ) -> Result<(StatusCode, Json<AlertOut>), ApiError> {
     let (store, alerts) = parts(&state)?;
-    let name = body.name.trim();
-    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
-        return Err(ApiError::BadRequest(format!("name must be 1 to {MAX_NAME_CHARS} characters")));
-    }
+    let name = crate::routes::screens::clean_screen_name(&body.name)?;
     body.screen.validate().map_err(|e| ApiError::BadRequest(e.to_string()))?;
     if body.screen.conditions.is_empty() && body.screen.ids.is_empty() {
         return Err(ApiError::BadRequest(

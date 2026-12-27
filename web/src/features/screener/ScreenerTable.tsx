@@ -13,7 +13,7 @@ import type { Row } from '../../lib/protocol/Row'
 import { navigate } from '../../lib/router'
 import { ALL_COLUMN_IDS, COLUMN_HELP, COLUMN_WIDTH, DEFAULT_WIDTH } from './columnMeta'
 import { columns, features } from './columns'
-import { isField } from './fields'
+import { isField, MAX_ROWS, PAGE_ROWS } from './fields'
 import { gridTracks, MAX_WIDTH, MIN_WIDTH, minTableWidth, orderedIds, PINNED } from './layout'
 import styles from './ScreenerTable.module.css'
 import { useScreenerStore } from './store'
@@ -29,6 +29,11 @@ export function ScreenerTable() {
   const rows = useScreenerStore((s) => s.rows)
   const sort = useScreenerStore((s) => s.screen.sort)
   const status = useScreenerStore((s) => s.status)
+  const loaded = useScreenerStore((s) => s.loaded)
+  const fresh = useScreenerStore((s) => s.fresh)
+  const total = useScreenerStore((s) => s.total)
+  const limit = useScreenerStore((s) => s.base.limit)
+  const setLimit = useScreenerStore((s) => s.setLimit)
   const view = useScreenerStore((s) => s.view)
   const watchCount = useScreenerStore((s) => s.watchlist.length)
   const search = useScreenerStore((s) => s.search)
@@ -117,17 +122,18 @@ export function ScreenerTable() {
     }
   }
 
-  const empty =
-    status !== 'live'
-      ? 'Connecting to market data…'
-      : view === 'watchlist' && watchCount === 0
-        ? 'Your watchlist is empty. Tap the star next to any coin to add it.'
-        : search.trim()
-          ? `No coins match “${search.trim()}” with the current filters.`
-          : 'No coins match this screen right now. Try removing a filter.'
+  const empty = !loaded
+    ? status === 'offline'
+      ? 'Cannot reach the server. Retrying…'
+      : 'Loading market data…'
+    : view === 'watchlist' && watchCount === 0
+      ? 'Your watchlist is empty. Tap the star next to any coin to add it.'
+      : search.trim()
+        ? `No coins match “${search.trim()}” with the current filters.`
+        : 'No coins match this screen right now. Try removing a filter.'
 
   return (
-    <div ref={scrollRef} className={styles.scroller}>
+    <div ref={scrollRef} className={styles.scroller} data-paused={loaded && !fresh}>
       <table
         aria-label="Screener results. Press Enter on a row to open its chart."
         aria-rowcount={modelRows.length + 1}
@@ -217,7 +223,48 @@ export function ScreenerTable() {
       </table>
 
       {modelRows.length === 0 && <p className={styles.empty}>{empty}</p>}
+      <MoreRows
+        shown={modelRows.length}
+        total={total}
+        limit={limit}
+        onMore={() => setLimit(limit + PAGE_ROWS)}
+      />
     </div>
+  )
+}
+
+/** "Show more" under the table while the screen has more matches. */
+function MoreRows({
+  shown,
+  total,
+  limit,
+  onMore,
+}: {
+  shown: number
+  total: number
+  limit: number
+  onMore: () => void
+}) {
+  if (shown === 0 || total <= shown) return null
+  const left = total - shown
+  if (limit >= MAX_ROWS) {
+    return (
+      <p className={styles.more}>
+        Showing {shown.toLocaleString('en-US')} of {total.toLocaleString('en-US')}. Add a filter or
+        search to see the rest.
+      </p>
+    )
+  }
+  const next = Math.min(PAGE_ROWS, left, MAX_ROWS - limit)
+  return (
+    <p className={styles.more}>
+      <button type="button" className={styles.moreButton} onClick={onMore}>
+        Show {next} more
+      </button>
+      <span>
+        {left.toLocaleString('en-US')} more match{left === 1 ? 'es' : ''} this screen
+      </span>
+    </p>
   )
 }
 

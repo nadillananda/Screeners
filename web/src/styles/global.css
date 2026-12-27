@@ -45,3 +45,29 @@ select {
     --flash-ms: 0ms;
   }
 }
+
+/*
+ * Lightweight Charts adds these rules for its "Charting by TradingView" logo
+ * in an inline <style>. Our CSP allows that style by its hash (see
+ * infra/caddy/Caddyfile); this copy keeps the logo in place even if an
+ * upgrade changes the style before the hash is updated. The library's
+ * license asks for the credit, so it has to stay visible.
+ */
+a#tv-attr-logo {
+  --fill: #131722;
+  --stroke: #fff;
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 3;
+  width: 35px;
+  height: 19px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+a#tv-attr-logo[data-dark] {
+  --fill: #d1d4dc;
+  --stroke: #131722;
+}

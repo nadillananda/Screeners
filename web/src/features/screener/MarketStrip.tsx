@@ -14,12 +14,13 @@ function mood(rsi: number): string {
 
 export function MarketStrip() {
   const s = useScreenerStore((st) => st.summary)
+  const paused = useScreenerStore((st) => st.loaded && !st.fresh)
   if (!s) return <div className={styles.strip} aria-hidden="true" />
   const moving = s.gainers + s.losers
   const upShare = moving > 0 ? (s.gainers / moving) * 100 : 50
 
   return (
-    <section className={styles.strip} aria-label="Market summary">
+    <section className={styles.strip} aria-label="Market summary" data-paused={paused}>
       <div className={styles.item} title="Pairs up versus down over 24 hours">
         <span className={styles.label}>Breadth</span>
         <span className={styles.breadth}>

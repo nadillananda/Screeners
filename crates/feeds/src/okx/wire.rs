@@ -32,6 +32,8 @@ pub(super) struct Instrument {
     pub base_ccy: String,
     pub quote_ccy: String,
     pub state: String,
+    #[serde(default)]
+    pub tick_sz: String,
 }
 
 #[derive(Deserialize)]

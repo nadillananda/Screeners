@@ -3,16 +3,9 @@ import { icons } from '../../components/icons'
 import ui from '../../components/ui.module.css'
 import { exchangeName } from '../../lib/exchanges'
 import { formatPct, formatPrice } from '../../lib/format'
-import type { Exchange } from '../../lib/protocol/Exchange'
 import { useScreenerStore } from '../screener/store'
 import styles from './Chart.module.css'
-
-interface SymbolInfo {
-  id: string
-  exchange: Exchange
-  base: string
-  quote: string
-}
+import { type SymbolInfo, searchSymbols } from './symbolSearch'
 
 /** Coins from the current screen plus a search over every listed pair. */
 export function SymbolPanel({
@@ -38,13 +31,7 @@ export function SymbolPanel({
   }, [])
 
   const q = query.trim().toUpperCase()
-  const results = useMemo(
-    () =>
-      q
-        ? all.filter((s) => s.base.includes(q) || `${s.base}${s.quote}`.includes(q)).slice(0, 30)
-        : [],
-    [all, q],
-  )
+  const results = useMemo(() => (q ? searchSymbols(all, q) : []), [all, q])
 
   return (
     <aside className={styles.panel} aria-label="Coins">
@@ -107,7 +94,7 @@ export function SymbolPanel({
                       <b>{r.base}</b>/{r.quote}
                     </span>
                     <span className={styles.panelNums}>
-                      <span>{formatPrice(r.price)}</span>
+                      <span>{formatPrice(r.price, r.price_decimals)}</span>
                       <span className={r.change_24h_pct >= 0 ? styles.up : styles.down}>
                         {formatPct(r.change_24h_pct)}
                       </span>

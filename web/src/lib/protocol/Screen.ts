@@ -19,4 +19,9 @@ exchanges: Array<Exchange>,
 /**
  * Case-insensitive text matched against the base and quote asset.
  */
-search?: string, sort: Sort, limit: number, };
+search?: string, sort: Sort, limit: number, 
+/**
+ * Leave out pairs whose base asset is a stablecoin, fiat money or a gold
+ * token (see [`STABLE_BASES`]).
+ */
+hide_stables: boolean, };
