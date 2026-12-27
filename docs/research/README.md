@@ -13,6 +13,7 @@ ground rules there are not optional.
 | [0003](notes/0003-charting-tools.md) | Charting tools traders expect |
 | [0004](notes/0004-our-app-with-rea.md) | Our own app measured with REA |
 | [0005](notes/0005-full-charting-feature-gaps.md) | What a full charting app offers, and what Screeners lacked |
+| [0006](notes/0006-market-data-sources.md) | Market data sources beyond spot exchanges: terms, limits, reachability |
 
 **Always start with a terms check.** The recipes below only apply to
 software whose terms allow it, and to our own app. For TradingView the

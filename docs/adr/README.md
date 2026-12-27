@@ -26,3 +26,5 @@ write a new record that replaces the old one and link the two.
 | [0015](0015-web-push.md) | Web Push for alerts, tied to sign-in sessions | Accepted |
 | [0016](0016-several-candle-feeds.md) | Several candle feeds per connection | Accepted |
 | [0017](0017-email-sign-in.md) | Email sign-in as a fallback to passkeys | Accepted |
+| [0018](0018-coin-and-market-data-sources.md) | Coin and market-wide data from CoinGecko and alternative.me | Accepted |
+| [0019](0019-read-only-futures-data.md) | Read-only futures market data | Accepted |
