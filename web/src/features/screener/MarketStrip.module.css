@@ -115,3 +115,15 @@
     margin-left: 0;
   }
 }
+
+.strip[data-paused="true"] {
+  opacity: 0.55;
+}
+
+.notice {
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--warn-soft);
+  color: var(--text);
+  font-size: var(--text-sm);
+}

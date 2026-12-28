@@ -290,6 +290,7 @@ mod tests {
             base: id.into(),
             quote: "USDT".into(),
             price: 1.0,
+            price_decimals: None,
             change_24h_pct: change,
             quote_volume_24h: 1.0,
             rsi14: None,
@@ -308,12 +309,9 @@ mod tests {
                 field: Field::Change24hPct,
                 rule: Rule::Gt { value: 5.0 },
             }],
-            quotes: vec![],
-            ids: vec![],
-            exchanges: vec![],
-            search: None,
             sort: Sort { field: Field::Change24hPct, dir: SortDir::Desc },
             limit,
+            ..Screen::default()
         };
         Tracked::new(Alert {
             id: Uuid::nil(),

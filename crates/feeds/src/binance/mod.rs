@@ -71,11 +71,17 @@ impl SpotApi for Binance {
     }
 }
 
-pub(crate) fn pair_from_info(native: &str, base: &str, quote: &str) -> Pair {
+pub(crate) fn pair_from_info(
+    native: &str,
+    base: &str,
+    quote: &str,
+    price_decimals: Option<u8>,
+) -> Pair {
     Pair {
         exchange: Exchange::Binance,
         base: base.to_string(),
         quote: quote.to_string(),
         native: native.to_string(),
+        price_decimals,
     }
 }

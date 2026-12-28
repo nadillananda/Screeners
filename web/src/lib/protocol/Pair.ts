@@ -8,4 +8,9 @@ export type Pair = { exchange: Exchange, base: string, quote: string,
 /**
  * The symbol exactly as the exchange spells it, e.g. `BTCUSDT`.
  */
-native: string, };
+native: string, 
+/**
+ * Decimal places of the exchange's price step (tick size), when the
+ * exchange publishes one. Prices are shown with this many decimals.
+ */
+price_decimals?: number, };

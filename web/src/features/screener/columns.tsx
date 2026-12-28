@@ -29,7 +29,11 @@ export const columns = helper.columns([
   helper.accessor('price', {
     id: 'price',
     header: 'Price',
-    cell: (info) => <Flash value={info.getValue()}>{formatPrice(info.getValue())}</Flash>,
+    cell: (info) => (
+      <Flash value={info.getValue()}>
+        {formatPrice(info.getValue(), info.row.original.price_decimals)}
+      </Flash>
+    ),
   }),
   helper.accessor('change_24h_pct', {
     id: 'change_24h_pct',

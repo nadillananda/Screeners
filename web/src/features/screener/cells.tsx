@@ -36,7 +36,7 @@ export function Pct({ value, heat = false }: { value: number | null; heat?: bool
   const strength = Math.min(Math.abs(value) / HEAT_FULL_AT, 1)
   const style = { '--heat': `${Math.round(6 + strength * 30)}%` } as CSSProperties
   return (
-    <span className={`${tone} ${d > 0 ? styles.heatUp : styles.heatDown}`} style={style}>
+    <span className={d > 0 ? styles.heatUp : styles.heatDown} style={style}>
       {formatPct(value)}
     </span>
   )

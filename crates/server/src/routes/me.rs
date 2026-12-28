@@ -13,7 +13,7 @@ use webauthn_rs::prelude::{CreationChallengeResponse, RegisterPublicKeyCredentia
 
 use crate::app::AppState;
 use crate::auth::{
-    Ceremony, RequireUser, SESSION_COOKIE, SESSION_MAX_DAYS, clean_name, parse_passkey,
+    Ceremony, MaybeUser, RequireUser, SESSION_COOKIE, SESSION_MAX_DAYS, clean_name, parse_passkey,
     session_expiry, token_hash,
 };
 use crate::error::ApiError;
@@ -67,6 +67,21 @@ pub(crate) async fn me_out(store: &Store, user: User) -> Result<MeOut, ApiError>
 
 /// The app calls this on every load, so it also renews the session (and its
 /// cookie) for another 30 days.
+/// The signed-in user, or `null`. Unlike `GET /me` this answers 200 when
+/// signed out, so the app can ask on every page load without logging an
+/// error in the browser console for every visitor. Renews a sliding session
+/// the same way, and answers 503 when accounts are off.
+pub async fn session(
+    State(state): State<AppState>,
+    MaybeUser(user): MaybeUser,
+    jar: CookieJar,
+) -> Result<(CookieJar, Json<Option<MeOut>>), ApiError> {
+    parts(&state)?;
+    let Some(user) = user else { return Ok((jar, Json(None))) };
+    let (jar, Json(me)) = get(State(state), RequireUser(user), jar).await?;
+    Ok((jar, Json(Some(me))))
+}
+
 pub async fn get(
     State(state): State<AppState>,
     RequireUser(user): RequireUser,

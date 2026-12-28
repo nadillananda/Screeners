@@ -1,9 +1,18 @@
 const MISSING = '—'
 
-const grouped = new Intl.NumberFormat('en-US', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})
+const fixedFormats = new Map<number, Intl.NumberFormat>()
+/** Grouped thousands with exactly `decimals` decimals, cached per count. */
+function fixed(decimals: number): Intl.NumberFormat {
+  let f = fixedFormats.get(decimals)
+  if (!f) {
+    f = new Intl.NumberFormat('en-US', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    })
+    fixedFormats.set(decimals, f)
+  }
+  return f
+}
 const small = new Intl.NumberFormat('en-US', {
   maximumSignificantDigits: 4,
   minimumSignificantDigits: 4,
@@ -17,10 +26,21 @@ const fixed2 = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 2,
 })
 
-/** Two decimals for normal prices, four significant digits below 1. */
-export function formatPrice(value: number): string {
+/**
+ * A price with the pair's own decimals when known (its tick size on the
+ * exchange, so USDC/USDT reads 1.0001 and BTC/USDT 97,312.46). Without
+ * them: two decimals from 1,000 up, five significant digits from 1, and
+ * four significant digits below 1.
+ */
+export function formatPrice(value: number, decimals?: number | null): string {
   if (!Number.isFinite(value)) return MISSING
-  return Math.abs(value) >= 1 ? grouped.format(value) : small.format(value)
+  if (decimals != null && Number.isInteger(decimals) && decimals >= 0 && decimals <= 12) {
+    return fixed(decimals).format(value)
+  }
+  const abs = Math.abs(value)
+  if (abs >= 1000) return fixed(2).format(value)
+  if (abs >= 1) return fixed(4 - Math.floor(Math.log10(abs))).format(value)
+  return small.format(value)
 }
 
 /** Signed percentage, e.g. `+3.25%`. */

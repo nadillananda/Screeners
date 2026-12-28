@@ -96,6 +96,7 @@ pub fn router(state: AppState) -> Router {
         // Read on every page load, so it is kept out of the sign-in limit.
         .route("/auth/methods", get(email::methods))
         .nest("/auth", auth_routes(&state))
+        .route("/session", get(me::session))
         .route("/me", get(me::get).patch(me::rename).delete(me::delete))
         .route("/me/sign-out-everywhere", post(me::sign_out_everywhere))
         .route("/me/passkeys/start", post(me::passkey_start))
@@ -116,6 +117,9 @@ pub fn router(state: AppState) -> Router {
         .route("/me/email/verify", post(email::verify))
         .layer(middleware::from_fn_with_state(state.clone(), net::same_origin_writes))
         .layer(middleware::from_fn_with_state(state.clone(), net::rate_limit))
+        // Inside compression, so it reads plain bodies. The outer copy below
+        // covers answers made outside this router (413, 408, other paths).
+        .layer(middleware::from_fn(crate::error::api_json_errors))
         // JSON only. Kept off `/ws` so the upgrade response is never wrapped.
         .layer(CompressionLayer::new());
 
@@ -153,6 +157,10 @@ pub fn router(state: AppState) -> Router {
                     REQUEST_TIMEOUT,
                 )),
         )
+        // Inside CORS so error bodies still get its headers. Answers from the
+        // API router arrive here as JSON already (and maybe compressed), so
+        // they pass through untouched.
+        .layer(middleware::from_fn(crate::error::json_errors))
         .layer(cors)
         .with_state(state)
 }

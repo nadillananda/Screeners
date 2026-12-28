@@ -416,6 +416,13 @@ export const icons = {
       <path d="M12.5 4v12" />
     </Icon>
   ),
+  more: (
+    <Icon>
+      {dot(4.5, 10)}
+      {dot(10, 10)}
+      {dot(15.5, 10)}
+    </Icon>
+  ),
   reset: (
     <Icon>
       <path d="M4 10a6 6 0 106-6H8" />

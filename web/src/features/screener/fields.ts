@@ -66,11 +66,16 @@ export function describeCondition({ field, rule }: Condition): string {
 /** Shown before presets load, and if they fail to load. */
 export const DEFAULT_SCREEN: Screen = {
   conditions: [{ field: 'quote_volume_24h', rule: { op: 'gt', value: 1_000_000 } }],
-  quotes: ['USDT', 'USDC', 'USD'],
+  quotes: [],
   ids: [],
   exchanges: [],
   sort: { field: 'change_24h_pct', dir: 'desc' },
   limit: 100,
+  hide_stables: true,
 }
+
+/** Rows per "Show more" step, and the most one screen can show. */
+export const PAGE_ROWS = 100
+export const MAX_ROWS = 1000
 
 export const MAX_CONDITIONS = 20

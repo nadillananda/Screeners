@@ -4,7 +4,11 @@ import type { Exchange } from "./Exchange";
 /**
  * One line in the screener table.
  */
-export type Row = { id: string, exchange: Exchange, base: string, quote: string, price: number, change_24h_pct: number, quote_volume_24h: number, rsi14: number | null, ema20_dist_pct: number | null, ema50_dist_pct: number | null, atr14_pct: number | null, rel_volume: number | null, 
+export type Row = { id: string, exchange: Exchange, base: string, quote: string, price: number, 
+/**
+ * Decimal places of the pair's price step on its exchange, if known.
+ */
+price_decimals: number | null, change_24h_pct: number, quote_volume_24h: number, rsi14: number | null, ema20_dist_pct: number | null, ema50_dist_pct: number | null, atr14_pct: number | null, rel_volume: number | null, 
 /**
  * True while this row's exchange feed is disconnected. The values are
  * the last ones received before the drop.

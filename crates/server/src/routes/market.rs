@@ -11,6 +11,8 @@ pub struct SymbolInfo {
     exchange: Exchange,
     base: String,
     quote: String,
+    /// Lets clients rank search results by how busy a pair is.
+    quote_volume_24h: f64,
 }
 
 pub async fn symbols(State(state): State<AppState>) -> Json<Vec<SymbolInfo>> {
@@ -23,6 +25,7 @@ pub async fn symbols(State(state): State<AppState>) -> Json<Vec<SymbolInfo>> {
             exchange: r.exchange,
             base: r.base.clone(),
             quote: r.quote.clone(),
+            quote_volume_24h: r.quote_volume_24h,
         })
         .collect();
     out.sort_unstable_by(|a, b| a.id.cmp(&b.id));

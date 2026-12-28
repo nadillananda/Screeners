@@ -15,6 +15,8 @@ pub(super) struct Product {
     #[serde(default)]
     pub status: String,
     #[serde(default)]
+    pub quote_increment: String,
+    #[serde(default)]
     pub trading_disabled: bool,
     #[serde(default)]
     pub cancel_only: bool,

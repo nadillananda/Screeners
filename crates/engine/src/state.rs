@@ -83,13 +83,14 @@ impl PairState {
         self.history.push_back(candle);
     }
 
-    /// Builds a table row. Pairs without a ticker yet are skipped.
+    /// Builds a table row. Pairs without a ticker yet are skipped, and so
+    /// are dead ones: no price, or nothing traded in 24 hours.
     ///
     /// Indicators use the open bar's close as a live preview, so values move
     /// with the price instead of jumping once per bar. `connected` lists the
     /// exchanges whose feed is up; rows from any other exchange are stale.
     pub(crate) fn row(&self, connected: &[Exchange]) -> Option<Row> {
-        let t = self.ticker?;
+        let t = self.ticker.filter(|t| t.last > 0.0 && t.quote_volume_24h > 0.0)?;
         let price = t.last;
         let live = self.open_bar.map(|b| b.close);
         let ema_dist = |ema: &Ema| {
@@ -104,6 +105,7 @@ impl PairState {
             base: self.pair.base.clone(),
             quote: self.pair.quote.clone(),
             price,
+            price_decimals: self.pair.price_decimals,
             change_24h_pct: t.change_pct(),
             quote_volume_24h: t.quote_volume_24h,
             rsi14: live.and_then(|c| self.rsi14.peek(c)).or(self.rsi14.value()),
@@ -132,6 +134,7 @@ mod tests {
             base: "BTC".into(),
             quote: "USDT".into(),
             native: "BTCUSDT".into(),
+            price_decimals: Some(2),
         }
     }
 
@@ -149,6 +152,26 @@ mod tests {
     #[test]
     fn no_row_without_ticker() {
         assert!(PairState::new(pair()).row(UP).is_none());
+    }
+
+    #[test]
+    fn dead_pairs_have_no_row() {
+        let mut s = PairState::new(pair());
+        let ticker = Ticker {
+            last: 0.0,
+            open_24h: 0.0,
+            high_24h: 0.0,
+            low_24h: 0.0,
+            base_volume_24h: 0.0,
+            quote_volume_24h: 0.0,
+            event_time: 1,
+        };
+        s.on_ticker(ticker);
+        assert!(s.row(UP).is_none(), "zero price");
+        s.on_ticker(Ticker { last: 2.0, ..ticker });
+        assert!(s.row(UP).is_none(), "nothing traded in 24h");
+        s.on_ticker(Ticker { last: 2.0, quote_volume_24h: 10.0, ..ticker });
+        assert_eq!(s.row(UP).map(|r| r.price_decimals), Some(Some(2)));
     }
 
     #[test]

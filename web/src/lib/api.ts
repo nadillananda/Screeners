@@ -138,14 +138,13 @@ export function fetchScreen(slug: string, signal?: AbortSignal): Promise<SavedSc
 
 // Accounts. Sessions live in an HttpOnly cookie the browser sends itself.
 
-/** The signed-in user, `null` when signed out. Throws 503 when accounts are off. */
-export async function fetchMe(): Promise<Me | null> {
-  try {
-    return await request<Me>('GET', '/api/v1/me')
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 401) return null
-    throw err
-  }
+/**
+ * The signed-in user, `null` when signed out. Throws 503 when accounts are
+ * off. Uses `/session`, which answers 200 when signed out, so visitors do
+ * not get a 401 error in the console on every page load.
+ */
+export function fetchMe(): Promise<Me | null> {
+  return request<Me | null>('GET', '/api/v1/session')
 }
 
 export const auth = {

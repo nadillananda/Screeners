@@ -52,6 +52,14 @@ pub(super) struct Instrument {
     pub base_coin: String,
     pub quote_coin: String,
     pub status: String,
+    #[serde(default)]
+    pub price_filter: Option<PriceFilter>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PriceFilter {
+    pub tick_size: String,
 }
 
 #[derive(Deserialize)]

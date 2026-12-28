@@ -58,6 +58,11 @@ pub struct Pair {
     pub quote: String,
     /// The symbol exactly as the exchange spells it, e.g. `BTCUSDT`.
     pub native: String,
+    /// Decimal places of the exchange's price step (tick size), when the
+    /// exchange publishes one. Prices are shown with this many decimals.
+    #[serde(default)]
+    #[ts(optional)]
+    pub price_decimals: Option<u8>,
 }
 
 impl Pair {
@@ -65,6 +70,36 @@ impl Pair {
     pub fn id(&self) -> String {
         format!("{}:{}-{}", self.exchange, self.base, self.quote)
     }
+}
+
+/// Most decimals we accept from a tick size. Real ones stop around 10.
+const MAX_DECIMALS: u8 = 12;
+
+/// Decimal places implied by a price step such as `"0.01000000"` (2),
+/// `"0.5"` (1), `"1"` (0) or `"1e-5"` (5). `None` for anything that is not a
+/// positive number.
+pub fn decimals_from_tick(tick: &str) -> Option<u8> {
+    let tick = tick.trim();
+    let value: f64 = tick.parse().ok()?;
+    if !value.is_finite() || value <= 0.0 {
+        return None;
+    }
+    let decimals = if tick.contains(['e', 'E']) {
+        let d = (-value.log10()).ceil().max(0.0);
+        if d > f64::from(MAX_DECIMALS) {
+            return None;
+        }
+        // In range, so the cast cannot truncate.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let d = d as u8;
+        d
+    } else {
+        match tick.split_once('.') {
+            Some((_, frac)) => u8::try_from(frac.trim_end_matches('0').len()).ok()?,
+            None => 0,
+        }
+    };
+    (decimals <= MAX_DECIMALS).then_some(decimals)
 }
 
 /// Candle timeframe.
@@ -218,8 +253,24 @@ mod tests {
             base: "BTC".into(),
             quote: "USDT".into(),
             native: "BTCUSDT".into(),
+            price_decimals: Some(2),
         };
         assert_eq!(pair.id(), "binance:BTC-USDT");
+    }
+
+    #[test]
+    fn decimals_come_from_the_tick_size() {
+        assert_eq!(decimals_from_tick("0.01000000"), Some(2));
+        assert_eq!(decimals_from_tick("0.00010000"), Some(4));
+        assert_eq!(decimals_from_tick("0.5"), Some(1));
+        assert_eq!(decimals_from_tick("1"), Some(0));
+        assert_eq!(decimals_from_tick("10.00000000"), Some(0));
+        assert_eq!(decimals_from_tick("1e-5"), Some(5));
+        assert_eq!(decimals_from_tick(" 0.001 "), Some(3));
+        assert_eq!(decimals_from_tick("0"), None);
+        assert_eq!(decimals_from_tick("-0.1"), None);
+        assert_eq!(decimals_from_tick("abc"), None);
+        assert_eq!(decimals_from_tick("0.0000000000001"), None, "more than 12 decimals");
     }
 
     #[test]

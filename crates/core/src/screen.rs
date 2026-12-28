@@ -10,7 +10,7 @@ use crate::market::Exchange;
 
 /// Hard caps that keep one client from making the server do unbounded work.
 pub const MAX_CONDITIONS: usize = 20;
-pub const MAX_LIMIT: u16 = 500;
+pub const MAX_LIMIT: u16 = 1000;
 pub const MAX_QUOTES: usize = 10;
 pub const MAX_IDS: usize = 300;
 pub const MAX_ID_LEN: usize = 64;
@@ -25,6 +25,8 @@ pub struct Row {
     pub base: String,
     pub quote: String,
     pub price: f64,
+    /// Decimal places of the pair's price step on its exchange, if known.
+    pub price_decimals: Option<u8>,
     pub change_24h_pct: f64,
     pub quote_volume_24h: f64,
     pub rsi14: Option<f64>,
@@ -154,6 +156,44 @@ pub struct Screen {
     pub search: Option<String>,
     pub sort: Sort,
     pub limit: u16,
+    /// Leave out pairs whose base asset is a stablecoin, fiat money or a gold
+    /// token (see [`STABLE_BASES`]).
+    #[serde(default)]
+    pub hide_stables: bool,
+}
+
+impl Default for Screen {
+    /// Every pair, busiest first, 100 rows.
+    fn default() -> Self {
+        Self {
+            conditions: Vec::new(),
+            quotes: Vec::new(),
+            ids: Vec::new(),
+            exchanges: Vec::new(),
+            search: None,
+            sort: Sort { field: Field::QuoteVolume24h, dir: SortDir::Desc },
+            limit: 100,
+            hide_stables: false,
+        }
+    }
+}
+
+/// Base assets that barely move against the dollar: USD stablecoins, other
+/// fiat money and its stablecoins, and gold tokens. Pairs like USDC/USDT or
+/// EUR/USDT crowd lists without telling anyone much.
+pub const STABLE_BASES: &[&str] = &[
+    // US dollar stablecoins
+    "USDT", "USDC", "FDUSD", "TUSD", "USDP", "DAI", "BUSD", "PYUSD", "USDE", "USDS", "USD1",
+    "RLUSD", "USDD", "GUSD", "BFUSD", "XUSD", "USDG", "USDQ",
+    // Other fiat money and fiat stablecoins
+    "EUR", "EURI", "EURC", "AEUR", "EURQ", "GBP", "TRY", "BRL", "JPY", "AUD", "PLN", "RON", "ARS",
+    "MXN", "ZAR", "UAH", "COP", "CZK", "IDRT", "BIDR", // Gold
+    "PAXG", "XAUT",
+];
+
+/// True when `base` is in [`STABLE_BASES`], ignoring case.
+pub fn is_stable_base(base: &str) -> bool {
+    STABLE_BASES.iter().any(|s| s.eq_ignore_ascii_case(base))
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -226,12 +266,17 @@ impl Screen {
     ///
     /// Uses a partial selection first so the cost of sorting stays
     /// proportional to `limit`, not to the number of matches.
+    ///
+    /// With search text, exact symbol matches come first, then symbols that
+    /// start with the text, then the rest; the screen's sort applies within
+    /// each group.
     pub fn apply<'a>(&self, rows: &'a [Row]) -> (usize, Vec<&'a Row>) {
         let matcher = self.matcher();
         let mut hits: Vec<&Row> = rows.iter().filter(|r| matcher.matches(r)).collect();
         let total = hits.len();
         let limit = usize::from(self.limit);
-        let cmp = |a: &&Row, b: &&Row| self.compare(a, b);
+        let rank = |r: &Row| matcher.search.as_deref().map_or(0, |q| search_rank(&r.base, q));
+        let cmp = |a: &&Row, b: &&Row| rank(a).cmp(&rank(b)).then_with(|| self.compare(a, b));
         if hits.len() > limit {
             hits.select_nth_unstable_by(limit, cmp);
             hits.truncate(limit);
@@ -266,12 +311,27 @@ impl Matcher<'_> {
     fn matches(&self, row: &Row) -> bool {
         let s = self.screen;
         (s.quotes.is_empty() || s.quotes.iter().any(|q| q == &row.quote))
+            && !(s.hide_stables && is_stable_base(&row.base))
             && (s.exchanges.is_empty() || s.exchanges.contains(&row.exchange))
             && (self.ids.is_empty() || self.ids.contains(row.id.as_str()))
             && self.search.as_deref().is_none_or(|q| {
                 contains_ignore_case(&row.base, q) || contains_ignore_case(&row.quote, q)
             })
             && s.conditions.iter().all(|c| c.matches(row))
+    }
+}
+
+/// 0 for an exact symbol match, 1 when the symbol starts with the text, 2
+/// otherwise. `query` must already be lowercase ASCII.
+fn search_rank(base: &str, query: &str) -> u8 {
+    if base.eq_ignore_ascii_case(query) {
+        0
+    } else if base.len() >= query.len()
+        && base.as_bytes()[..query.len()].eq_ignore_ascii_case(query.as_bytes())
+    {
+        1
+    } else {
+        2
     }
 }
 
@@ -282,7 +342,6 @@ fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
 
 /// Built-in screens shown to first-time users.
 pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
-    let usd = || vec!["USDT".to_string(), "USDC".to_string(), "USD".to_string()];
     let liquid = Condition { field: Field::QuoteVolume24h, rule: Rule::Gt { value: 1_000_000.0 } };
     let desc = |field| Sort { field, dir: SortDir::Desc };
     let asc = |field| Sort { field, dir: SortDir::Asc };
@@ -292,12 +351,9 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
             "Top gainers",
             Screen {
                 conditions: vec![liquid],
-                quotes: usd(),
-                ids: vec![],
-                exchanges: vec![],
-                search: None,
                 sort: desc(Field::Change24hPct),
-                limit: 100,
+                hide_stables: true,
+                ..Screen::default()
             },
         ),
         (
@@ -305,12 +361,9 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
             "Top losers",
             Screen {
                 conditions: vec![liquid],
-                quotes: usd(),
-                ids: vec![],
-                exchanges: vec![],
-                search: None,
                 sort: asc(Field::Change24hPct),
-                limit: 100,
+                hide_stables: true,
+                ..Screen::default()
             },
         ),
         (
@@ -321,12 +374,9 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
                     liquid,
                     Condition { field: Field::RelVolume, rule: Rule::Gt { value: 3.0 } },
                 ],
-                quotes: usd(),
-                ids: vec![],
-                exchanges: vec![],
-                search: None,
                 sort: desc(Field::RelVolume),
-                limit: 100,
+                hide_stables: true,
+                ..Screen::default()
             },
         ),
         (
@@ -337,12 +387,9 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
                     liquid,
                     Condition { field: Field::Rsi14, rule: Rule::Lt { value: 30.0 } },
                 ],
-                quotes: usd(),
-                ids: vec![],
-                exchanges: vec![],
-                search: None,
                 sort: asc(Field::Rsi14),
-                limit: 100,
+                hide_stables: true,
+                ..Screen::default()
             },
         ),
         (
@@ -353,12 +400,9 @@ pub fn presets() -> Vec<(&'static str, &'static str, Screen)> {
                     liquid,
                     Condition { field: Field::Rsi14, rule: Rule::Gt { value: 70.0 } },
                 ],
-                quotes: usd(),
-                ids: vec![],
-                exchanges: vec![],
-                search: None,
                 sort: desc(Field::Rsi14),
-                limit: 100,
+                hide_stables: true,
+                ..Screen::default()
             },
         ),
     ]
@@ -375,6 +419,7 @@ mod tests {
             base: id.into(),
             quote: "USDT".into(),
             price: 1.0,
+            price_decimals: None,
             change_24h_pct: change,
             quote_volume_24h: 5_000_000.0,
             rsi14: rsi,
@@ -388,15 +433,7 @@ mod tests {
     }
 
     fn screen(conditions: Vec<Condition>, field: Field, dir: SortDir, limit: u16) -> Screen {
-        Screen {
-            conditions,
-            quotes: vec![],
-            ids: vec![],
-            exchanges: vec![],
-            search: None,
-            sort: Sort { field, dir },
-            limit,
-        }
+        Screen { conditions, sort: Sort { field, dir }, limit, ..Screen::default() }
     }
 
     #[test]
@@ -461,7 +498,7 @@ mod tests {
         let mut s = screen(vec![], Field::Change24hPct, SortDir::Desc, 10);
         s.search = Some(" eth ".into());
         let ids: Vec<_> = s.apply(&rows).1.iter().map(|r| r.id.clone()).collect();
-        assert_eq!(ids, ["ETHFI", "ETH"]);
+        assert_eq!(ids, ["ETH", "ETHFI"], "the exact symbol first, whatever the sort");
 
         s.search = None;
         s.ids = vec!["BTC".into()];
@@ -476,6 +513,39 @@ mod tests {
         s.ids.clear();
         s.search = Some("y".repeat(MAX_SEARCH_LEN + 1));
         assert_eq!(s.validate(), Err(ScreenError::SearchTooLong));
+    }
+
+    #[test]
+    fn search_ranks_exact_then_prefix_then_the_rest() {
+        let rows = vec![
+            row("BNSOL", 9.0, None),
+            row("RESOLV", 8.0, None),
+            row("SOLV", 7.0, None),
+            row("SOL", 1.0, None),
+        ];
+        let mut s = screen(vec![], Field::Change24hPct, SortDir::Desc, 10);
+        s.search = Some("sol".into());
+        let ids: Vec<_> = s.apply(&rows).1.iter().map(|r| r.id.clone()).collect();
+        assert_eq!(ids, ["SOL", "SOLV", "BNSOL", "RESOLV"]);
+        // The limit keeps the best ranked rows.
+        s.limit = 1;
+        assert_eq!(s.apply(&rows).1[0].id, "SOL");
+    }
+
+    #[test]
+    fn stablecoins_and_fiat_can_be_hidden() {
+        let rows = vec![row("USDC", 0.0, None), row("EUR", 0.1, None), row("BTC", 1.0, None)];
+        let mut s = screen(vec![], Field::Change24hPct, SortDir::Desc, 10);
+        assert_eq!(s.apply(&rows).0, 3);
+        s.hide_stables = true;
+        let ids: Vec<_> = s.apply(&rows).1.iter().map(|r| r.id.clone()).collect();
+        assert_eq!(ids, ["BTC"]);
+        assert!(is_stable_base("usdc") && is_stable_base("PAXG") && !is_stable_base("BTC"));
+        // Older saved screens have no such field and keep showing everything.
+        let old: Screen =
+            serde_json::from_str(r#"{"sort":{"field":"price","dir":"asc"},"limit":10}"#)
+                .unwrap_or_default();
+        assert!(!old.hide_stables);
     }
 
     #[test]

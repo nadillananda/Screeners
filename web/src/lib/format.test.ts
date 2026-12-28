@@ -13,6 +13,21 @@ describe('format', () => {
   it('formats prices by size', () => {
     expect(formatPrice(97312.456)).toBe('97,312.46')
     expect(formatPrice(0.000123456)).toBe('0.0001235')
+    // Five significant digits from 1, so stablecoins do not all read 1.00.
+    expect(formatPrice(1.0001)).toBe('1.0001')
+    expect(formatPrice(59.73)).toBe('59.730')
+    expect(formatPrice(183.9)).toBe('183.90')
+  })
+
+  it("uses the pair's own decimals when known", () => {
+    expect(formatPrice(1.0001, 4)).toBe('1.0001')
+    expect(formatPrice(1.04, 3)).toBe('1.040')
+    expect(formatPrice(59.73, 2)).toBe('59.73')
+    expect(formatPrice(49237.1, 2)).toBe('49,237.10')
+    expect(formatPrice(12, 0)).toBe('12')
+    expect(formatPrice(1.5, null)).toBe('1.5000')
+    // Out of range falls back to the size rule.
+    expect(formatPrice(1.5, 99)).toBe('1.5000')
   })
 
   it('signs percentages and handles missing values', () => {

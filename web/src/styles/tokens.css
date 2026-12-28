@@ -55,9 +55,9 @@
     --text-muted: #5b6b7e;
     --accent: #1f6fd6;
     --focus: #1f6fd6;
-    --up: #138a57;
+    --up: #117c4e;
     --down: #cc2f3c;
-    --up-bg: rgb(19 138 87 / 14%);
+    --up-bg: rgb(17 124 78 / 14%);
     --down-bg: rgb(204 47 60 / 14%);
     --warn: #9a6b00;
     --accent-soft: rgb(31 111 214 / 12%);
@@ -78,9 +78,9 @@
   --text-muted: #5b6b7e;
   --accent: #1f6fd6;
   --focus: #1f6fd6;
-  --up: #138a57;
+  --up: #117c4e;
   --down: #cc2f3c;
-  --up-bg: rgb(19 138 87 / 14%);
+  --up-bg: rgb(17 124 78 / 14%);
   --down-bg: rgb(204 47 60 / 14%);
   --warn: #9a6b00;
   --accent-soft: rgb(31 111 214 / 12%);
@@ -96,4 +96,21 @@
   --down: #f0a030;
   --up-bg: rgb(59 142 234 / 18%);
   --down-bg: rgb(240 160 48 / 18%);
+}
+
+/* The colorblind pair, darkened so text stays at 4.5:1 on light backgrounds. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"])[data-palette="cb"] {
+    --up: #2d6db4;
+    --down: #92621d;
+    --up-bg: rgb(45 109 180 / 14%);
+    --down-bg: rgb(146 98 29 / 14%);
+  }
+}
+
+:root[data-theme="light"][data-palette="cb"] {
+  --up: #2d6db4;
+  --down: #92621d;
+  --up-bg: rgb(45 109 180 / 14%);
+  --down-bg: rgb(146 98 29 / 14%);
 }

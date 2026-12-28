@@ -406,6 +406,7 @@ Details, crate boundaries and the folder layout are in
 | GET | `/api/v1/auth/methods` | Which sign-in methods this server offers |
 | POST | `/api/v1/auth/email/start`, `/finish` | Email a sign-in link, then sign in with its token or code |
 | POST, DELETE | `/api/v1/me/email`, `POST /api/v1/me/email/verify` | Add an address for email sign-in (after its code comes back), or remove it |
+| GET | `/api/v1/session` | The signed-in user, or `null` when signed out (never 401); 503 when accounts are off |
 | GET, PATCH, DELETE | `/api/v1/me` | The account: read, rename, delete with all its data |
 | POST | `/api/v1/me/sign-out-everywhere` | End every session |
 | POST, DELETE | `/api/v1/me/passkeys/start`, `/finish`, `/{id}` | Add or remove a passkey (never the last one) |
@@ -418,7 +419,8 @@ Details, crate boundaries and the folder layout are in
 | POST | `/api/v1/me/push/test` | Send a test notification to every browser of the user |
 
 Writes need a matching `Origin` header (see section 12). Sign-up and
-sign-in have their own stricter per-IP limit.
+sign-in have their own stricter per-IP limit. Every error answer is JSON:
+`{"error": {"code": "...", "message": "..."}}`.
 
 ### WebSocket `/ws`
 

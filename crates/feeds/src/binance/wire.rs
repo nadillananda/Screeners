@@ -22,6 +22,27 @@ pub(super) struct SymbolInfo {
     pub quote_asset: String,
     #[serde(default)]
     pub is_spot_trading_allowed: bool,
+    #[serde(default)]
+    pub filters: Vec<SymbolFilter>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SymbolFilter {
+    pub filter_type: String,
+    #[serde(default)]
+    pub tick_size: Option<String>,
+}
+
+impl SymbolInfo {
+    /// Decimal places of the `PRICE_FILTER` tick size.
+    pub fn price_decimals(&self) -> Option<u8> {
+        self.filters
+            .iter()
+            .find(|f| f.filter_type == "PRICE_FILTER")
+            .and_then(|f| f.tick_size.as_deref())
+            .and_then(screeners_core::decimals_from_tick)
+    }
 }
 
 /// `GET /api/v3/ticker/24hr?type=MINI` row.
@@ -143,6 +164,18 @@ impl StreamKline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn price_decimals_come_from_the_price_filter() {
+        let info: SymbolInfo = serde_json::from_str(
+            r#"{"symbol":"USDCUSDT","status":"TRADING","baseAsset":"USDC","quoteAsset":"USDT",
+                "isSpotTradingAllowed":true,"filters":[
+                  {"filterType":"PRICE_FILTER","minPrice":"0.00010000","maxPrice":"2.00000000","tickSize":"0.00010000"},
+                  {"filterType":"LOT_SIZE","minQty":"1.00000000","maxQty":"9000000.00000000","stepSize":"1.00000000"}]}"#,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(info.price_decimals(), Some(4));
+    }
 
     #[test]
     fn parses_stream_mini_ticker() {

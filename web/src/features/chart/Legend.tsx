@@ -8,12 +8,14 @@ import { COMPARE_COLORS, useChartStore } from './store'
 
 interface Props {
   ctrl: ChartController | null
+  /** The pair's price decimals, when known. */
+  decimals: number | null
   title: string
   onEdit: (id: string) => void
 }
 
 /** OHLC and indicator values for the bar under the crosshair (or the latest). */
-export function Legend({ ctrl, title, onEdit }: Props) {
+export function Legend({ ctrl, decimals, title, onEdit }: Props) {
   const [data, setData] = useState<LegendData | null>(null)
   const indicators = useChartStore((s) => s.indicators)
   const updateIndicator = useChartStore((s) => s.updateIndicator)
@@ -50,21 +52,21 @@ export function Legend({ ctrl, title, onEdit }: Props) {
         {bar && (
           <span className={styles.ohlc}>
             <span>
-              O <b className={tone}>{formatPrice(bar.open)}</b>
+              O <b className={tone}>{formatPrice(bar.open, decimals)}</b>
             </span>
             <span>
-              H <b className={tone}>{formatPrice(bar.high)}</b>
+              H <b className={tone}>{formatPrice(bar.high, decimals)}</b>
             </span>
             <span>
-              L <b className={tone}>{formatPrice(bar.low)}</b>
+              L <b className={tone}>{formatPrice(bar.low, decimals)}</b>
             </span>
             <span>
-              C <b className={tone}>{formatPrice(bar.close)}</b>
+              C <b className={tone}>{formatPrice(bar.close, decimals)}</b>
             </span>
             {change != null && changePct != null && (
               <b className={tone}>
                 {change >= 0 ? '+' : ''}
-                {formatPrice(change)} ({change >= 0 ? '+' : ''}
+                {formatPrice(change, decimals)} ({change >= 0 ? '+' : ''}
                 {changePct.toFixed(2)}%)
               </b>
             )}

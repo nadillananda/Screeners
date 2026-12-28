@@ -9,9 +9,17 @@ pub(super) async fn spot_pairs(
     base: &str,
     quotes: &[String],
 ) -> Result<Vec<Pair>, FeedError> {
+    // The full list is about 18 MB and can take longer than the client's
+    // usual timeout. Trading symbols without permission sets are about
+    // 2.6 MB, which is all we read anyway.
     let info: ExchangeInfo = http
         .get(format!("{base}/api/v3/exchangeInfo"))
-        .query(&[("permissions", "SPOT")])
+        .query(&[
+            ("permissions", "SPOT"),
+            ("symbolStatus", "TRADING"),
+            ("showPermissionSets", "false"),
+        ])
+        .timeout(std::time::Duration::from_secs(60))
         .send()
         .await?
         .error_for_status()?
@@ -22,7 +30,7 @@ pub(super) async fn spot_pairs(
         .into_iter()
         .filter(|s| s.status == "TRADING" && s.is_spot_trading_allowed)
         .filter(|s| quotes.is_empty() || quotes.contains(&s.quote_asset))
-        .map(|s| pair_from_info(&s.symbol, &s.base_asset, &s.quote_asset))
+        .map(|s| pair_from_info(&s.symbol, &s.base_asset, &s.quote_asset, s.price_decimals()))
         .collect())
 }
 

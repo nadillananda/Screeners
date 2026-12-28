@@ -24,7 +24,8 @@ impl ScreenView {
 
     /// Returns `None` when the client is already up to date.
     pub fn render(&mut self, snapshot: &Snapshot) -> Option<ServerMessage> {
-        if self.last_seq == Some(snapshot.seq) {
+        // Seq 0 is the placeholder from before the engine's first publish.
+        if snapshot.seq == 0 || self.last_seq == Some(snapshot.seq) {
             return None;
         }
         let first = self.last_seq.is_none();
@@ -80,6 +81,7 @@ mod tests {
             base: id.into(),
             quote: "USDT".into(),
             price: 1.0,
+            price_decimals: None,
             change_24h_pct: change,
             quote_volume_24h: 1.0,
             rsi14: None,
@@ -98,13 +100,9 @@ mod tests {
 
     fn view() -> ScreenView {
         ScreenView::new(Screen {
-            conditions: vec![],
-            quotes: vec![],
-            ids: vec![],
-            exchanges: vec![],
-            search: None,
             sort: Sort { field: Field::Change24hPct, dir: SortDir::Desc },
             limit: 2,
+            ..Screen::default()
         })
     }
 
@@ -113,6 +111,16 @@ mod tests {
         let mut v = view();
         let msg = v.render(&snap(1, vec![row("a", 1.0, 1), row("b", 2.0, 1)]));
         assert!(matches!(msg, Some(ServerMessage::Snapshot { total: 2, .. })));
+    }
+
+    #[test]
+    fn nothing_before_the_first_publish() {
+        let mut v = view();
+        assert_eq!(v.render(&snap(0, vec![])), None, "seq 0 is the startup placeholder");
+        assert!(matches!(
+            v.render(&snap(1, vec![row("a", 1.0, 1)])),
+            Some(ServerMessage::Snapshot { .. })
+        ));
     }
 
     #[test]

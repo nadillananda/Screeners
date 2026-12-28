@@ -10,10 +10,12 @@ pub mod protocol;
 pub mod screen;
 pub mod summary;
 
-pub use market::{Candle, Exchange, Interval, MarketEvent, Pair, Ticker};
+pub use market::{Candle, Exchange, Interval, MarketEvent, Pair, Ticker, decimals_from_tick};
 pub use protocol::{
     AlertEvent, AlertKind, CandleStream, ClientMessage, ErrorCode, MAX_CANDLE_STREAMS,
     ServerMessage,
 };
-pub use screen::{Condition, Field, Row, Rule, Screen, ScreenError, Sort, SortDir};
+pub use screen::{
+    Condition, Field, Row, Rule, STABLE_BASES, Screen, ScreenError, Sort, SortDir, is_stable_base,
+};
 pub use summary::{MarketSummary, Quote, summarize};

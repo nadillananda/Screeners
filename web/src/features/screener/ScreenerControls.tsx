@@ -15,14 +15,10 @@ import { isDefaultLayout, orderedIds } from './layout'
 import { useScreenerStore } from './store'
 
 const TABS: readonly { label: string; quotes: string[]; title: string }[] = [
-  {
-    label: 'USD',
-    quotes: ['USDT', 'USDC', 'USD'],
-    title: 'Pairs priced in US dollars or USD stablecoins',
-  },
+  { label: 'All', quotes: [], title: 'Every tracked pair' },
   { label: 'USDT', quotes: ['USDT'], title: 'Pairs priced in USDT' },
   { label: 'USDC', quotes: ['USDC'], title: 'Pairs priced in USDC' },
-  { label: 'All', quotes: [], title: 'Every tracked pair' },
+  { label: 'USD', quotes: ['USD'], title: 'Pairs priced in US dollars' },
 ]
 
 export function ScreenerControls({
@@ -39,6 +35,7 @@ export function ScreenerControls({
   const watchCount = useScreenerStore((s) => s.watchlist.length)
   const applyPreset = useScreenerStore((s) => s.applyPreset)
   const setQuotes = useScreenerStore((s) => s.setQuotes)
+  const setHideStables = useScreenerStore((s) => s.setHideStables)
   const setView = useScreenerStore((s) => s.setView)
   const removeCondition = useScreenerStore((s) => s.removeCondition)
   const clearConditions = useScreenerStore((s) => s.clearConditions)
@@ -114,6 +111,19 @@ export function ScreenerControls({
           </button>
         </div>
 
+        <button
+          type="button"
+          className={ui.button}
+          aria-pressed={base.hide_stables}
+          title="Hide pairs whose base is a stablecoin, fiat money or a gold token, like USDC/USDT or EUR/USDT"
+          onClick={() => setHideStables(!base.hide_stables)}
+        >
+          <span className={styles.check} aria-hidden="true">
+            {base.hide_stables ? '✓' : ''}
+          </span>
+          Hide stables
+        </button>
+
         <SearchBox />
         <ExchangeMenu />
 
@@ -135,6 +145,7 @@ export function ScreenerControls({
         <button
           type="button"
           className={ui.button}
+          aria-label="Share"
           onClick={share}
           title="Save this screen and copy a link to it"
         >
@@ -145,6 +156,7 @@ export function ScreenerControls({
           <button
             type="button"
             className={ui.button}
+            aria-label="Alert"
             onClick={alert}
             title="Get told when a coin starts or stops matching this screen"
           >
@@ -321,7 +333,7 @@ function ColumnsMenu() {
       label="Columns"
       align="right"
       trigger={(t) => (
-        <button type="button" className={ui.button} {...t}>
+        <button type="button" className={ui.button} aria-label="Columns" {...t}>
           {icons.columns}
           <span className={styles.hideSmall}>Columns</span>
         </button>

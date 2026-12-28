@@ -85,6 +85,8 @@ export class ChartController {
   private invert = false
   private settings: ChartSettings = DEFAULT_SETTINGS
   private bars: Bar[] = []
+  /** The pair's decimals from its exchange tick size, when known. */
+  private priceDecimals: number | null = null
   private step = 3600
   private views = new Map<string, IndicatorView>()
   private instances: IndicatorInstance[] = []
@@ -350,6 +352,16 @@ export class ChartController {
   setIndicators(instances: IndicatorInstance[]): void {
     this.instances = instances
     this.rebuildIndicators()
+    // Show the new values now rather than on the next tick, which may be a
+    // while on a quiet coin or never during a replay.
+    if (this.hoverIndex === null) this.emitLegend()
+  }
+
+  /** Uses the pair's own price decimals on the price scale and labels. */
+  setPriceDecimals(decimals: number | null): void {
+    if (decimals === this.priceDecimals) return
+    this.priceDecimals = decimals
+    if (this.bars.length > 0) this.applyPriceFormat()
   }
 
   setTheme(theme: ChartTheme): void {
@@ -628,7 +640,7 @@ export class ChartController {
 
   private applyPriceFormat(): void {
     const ref = this.bars[this.bars.length - 1]?.close ?? 1
-    const precision = ref >= 100 ? 2 : ref >= 1 ? 4 : ref >= 0.01 ? 6 : 8
+    const precision = this.priceDecimals ?? (ref >= 100 ? 2 : ref >= 1 ? 4 : ref >= 0.01 ? 6 : 8)
     const minMove = 10 ** -precision
     this.main.applyOptions({ priceFormat: { type: 'price', precision, minMove } })
     this.layer.formatPrice = (p) => p.toFixed(precision)
