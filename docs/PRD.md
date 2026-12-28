@@ -438,6 +438,8 @@ builds for debugging.
 Client to server: `subscribe { screen }`, `unsubscribe`,
 `watch_candles { pair_id, interval }`, `watch_candles_set { streams }` (up
 to 8 feeds at once, for layouts and compare lines), `unwatch_candles`,
+`watch_depth { pair_id, book, trades, min_quote }` (one pair's order book
+and large trades, Binance only for now),
 `ping`. A screen
 can include watchlist `ids`, a `search` text and the `columns` on screen,
 so rows carry only those fields.
@@ -448,6 +450,8 @@ patches: only the columns asked for, and in a delta only what changed),
 `candle { pair_id, interval, candle, closed }` and `pair_row { row }` for
 the open chart, `resync_candles` after an upstream gap,
 `summary { summary }` on connect and at most every 2 s,
+`book { pair_id, book }` and `trades { pair_id, trades }` at most four
+times a second for the watched pair,
 `alert { alert }` for the signed-in user's alerts,
 `error { code, message }` and `pong`.
 

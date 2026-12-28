@@ -82,6 +82,14 @@ class StreamClient {
     })
   }
 
+  /** Follows one pair's order book and large trades; `null` stops. */
+  watchDepth(
+    pairId: string | null,
+    opts: { book: boolean; trades: boolean; minQuote: number },
+  ): void {
+    this.post({ kind: 'watchDepth', pairId, ...opts })
+  }
+
   /** New socket with the current cookies, after signing in or out. */
   reconnect(): void {
     if (this.worker) this.post({ kind: 'reconnect' })

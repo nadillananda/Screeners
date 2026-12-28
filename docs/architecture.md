@@ -84,6 +84,10 @@ server ──► engine ──► core
    (changed rows, removed ids, and the new order only if it changed). Rows
    go out as patches: only the columns the client shows, and in a delta
    only the values that changed (ADR 0020).
+   A client can also watch one pair's order book and trades. The server
+   keeps one upstream connection per watched pair (Binance's partial book
+   and aggregated trade streams), shared by every viewer and closed 30
+   seconds after the last one leaves.
 4. **Web worker.** The browser worker owns the WebSocket, decodes
    MessagePack, applies deltas to its own copy of the rows and posts an
    ordered array to the main thread at most 4 times a second.

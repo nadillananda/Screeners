@@ -23,6 +23,7 @@ let url: string | null = null
 let socket: WebSocket | null = null
 let screen: Screen | null = null
 let watches: { pairId: string; interval: Interval }[] = []
+let depth: ClientMessage | null = null
 let attempt = 0
 let openedBefore = false
 let dirty = false
@@ -73,6 +74,12 @@ function handle(msg: ServerMessage): void {
     case 'alert':
       post({ kind: 'alert', alert: msg.alert })
       break
+    case 'book':
+      post({ kind: 'book', pairId: msg.pair_id, book: msg.book })
+      break
+    case 'trades':
+      post({ kind: 'trades', pairId: msg.pair_id, trades: msg.trades })
+      break
     case 'pong':
       break
   }
@@ -90,6 +97,7 @@ function connect(): void {
     post({ kind: 'status', status: 'live' })
     if (screen) send({ type: 'subscribe', screen })
     if (watches.length > 0) sendWatches()
+    if (depth) send(depth)
     // Candles may have been missed while we were away.
     if (openedBefore) for (const w of watches) post({ kind: 'resync', ...w })
     openedBefore = true
@@ -129,6 +137,17 @@ scope.addEventListener('message', (event: MessageEvent<ToWorker>) => {
     case 'watchSet':
       watches = msg.streams
       sendWatches()
+      break
+    case 'watchDepth':
+      depth = {
+        type: 'watch_depth',
+        pair_id: msg.pairId,
+        book: msg.book,
+        trades: msg.trades,
+        min_quote: msg.minQuote,
+      }
+      send(depth)
+      if (!msg.pairId) depth = null
       break
     case 'reconnect': {
       // Detach first so the old socket's close does not schedule a retry.

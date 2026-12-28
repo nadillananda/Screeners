@@ -49,6 +49,9 @@ full chart with indicators and drawing tools. Everything updates live.
 
 **Chart any coin**
 
+- A side panel with the coin's markets and the price gap between them, the
+  live order book with a depth chart, and large trades above a size you
+  pick (book and trades on Binance pairs for now)
 - Timeframes from 1 minute to 1 week; ten chart types including Heikin
   Ashi, baseline and step line; linear, log, percent and indexed scales,
   which can be flipped

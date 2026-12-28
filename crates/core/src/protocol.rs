@@ -32,7 +32,41 @@ pub enum ClientMessage {
         streams: Vec<CandleStream>,
     },
     UnwatchCandles,
+    /// Follow one pair's live order book and large trades, replacing any
+    /// earlier choice. `pair_id: None` stops. Trades smaller than
+    /// `min_quote` (in the quote asset) are left out.
+    WatchDepth {
+        pair_id: Option<String>,
+        book: bool,
+        trades: bool,
+        min_quote: f64,
+    },
     Ping,
+}
+
+/// The top of one pair's order book: (price, size) levels, best first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OrderBook {
+    pub bids: Vec<[f64; 2]>,
+    pub asks: Vec<[f64; 2]>,
+    /// Unix milliseconds.
+    #[ts(type = "number")]
+    pub at: i64,
+}
+
+/// One trade on the tape.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TradePrint {
+    pub price: f64,
+    /// In the base asset.
+    pub qty: f64,
+    /// The seller took the bid (a market sell).
+    pub sell: bool,
+    /// Unix milliseconds.
+    #[ts(type = "number")]
+    pub at: i64,
 }
 
 /// Most candle feeds one connection may follow at once.
@@ -93,6 +127,16 @@ pub enum ServerMessage {
     /// every couple of seconds.
     Summary {
         summary: MarketSummary,
+    },
+    /// The watched pair's order book, at most four times a second.
+    Book {
+        pair_id: String,
+        book: OrderBook,
+    },
+    /// Trades on the watched pair at or above the size asked for, oldest first.
+    Trades {
+        pair_id: String,
+        trades: Vec<TradePrint>,
     },
     /// A coin entered or left one of the signed-in user's alert screens.
     Alert {

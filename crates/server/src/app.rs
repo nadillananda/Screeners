@@ -5,6 +5,7 @@ use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::routing::{get, post};
 use axum::{Router, middleware};
 use screeners_engine::Snapshot;
+use screeners_feeds::depth::DepthHub;
 use screeners_store::Store;
 use tokio::sync::watch;
 use tower::ServiceBuilder;
@@ -46,6 +47,8 @@ pub struct AppState {
     pub push: Option<Arc<Push>>,
     /// Email sign-in. `None` without `SMTP_URL` or a database.
     pub mailer: Option<Arc<Mailer>>,
+    /// Live order books and trades (Binance only).
+    pub depth: Option<DepthHub>,
     pub email_limiter: Arc<EmailLimiter>,
     pub api_limiter: Arc<RateLimiter>,
     pub auth_limiter: Arc<RateLimiter>,
@@ -61,17 +64,20 @@ pub struct Services {
     pub alerts: Option<Arc<Alerts>>,
     pub push: Option<Arc<Push>>,
     pub mailer: Option<Arc<Mailer>>,
+    /// Live order books and trades (Binance only).
+    pub depth: Option<DepthHub>,
 }
 
 impl AppState {
     pub fn new(cfg: Config, snapshots: watch::Receiver<Arc<Snapshot>>, services: Services) -> Self {
-        let Services { store, charts, auth, alerts, push, mailer } = services;
+        let Services { store, charts, auth, alerts, push, mailer, depth } = services;
         Self {
             charts,
             auth,
             alerts,
             push,
             mailer,
+            depth,
             email_limiter: Arc::new(EmailLimiter::default()),
             auth_limiter: Arc::new(RateLimiter::new(AUTH_PER_MINUTE, Duration::from_secs(60))),
             api_limiter: Arc::new(RateLimiter::new(
