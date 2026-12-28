@@ -76,7 +76,12 @@ server ──► engine ──► core
    it. Market cap and global numbers arrive as events from the CoinGecko
    and alternative.me tasks (ADR 0018), the same way feeds send prices. The
    last good numbers are saved in the database and sent to the engine at
-   start, so a restart does not wait on those sources.
+   start, so a restart does not wait on those sources. Futures numbers
+   (ADR 0019) come from their own task, which reads funding and open
+   interest every minute, keeps liquidation streams open, and sends each
+   coin's funding and open interest to the engine the same way. It also
+   publishes a board for the Futures page through its own `watch` channel,
+   and stores open interest every 5 minutes for the 24h change and history.
 3. **Server.** Each WebSocket client gets its own task holding a
    `ScreenView`. When a new snapshot arrives, the view filters, sorts and
    limits the rows for that client's screen, compares them with what the

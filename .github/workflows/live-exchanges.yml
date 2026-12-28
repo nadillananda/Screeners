@@ -33,3 +33,6 @@ jobs:
           EXCHANGES: ${{ inputs.exchanges || 'binance okx bybit kraken coinbase' }}
         # Word splitting on purpose: one argument per exchange.
         run: cargo run --locked -p screeners-feeds --example live_check -- $EXCHANGES
+      - name: Check futures
+        if: ${{ !cancelled() }}
+        run: cargo run --locked -p screeners-feeds --example futures_check -- binance bybit okx hyperliquid

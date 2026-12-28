@@ -1,5 +1,12 @@
 import { createColumnHelper, tableFeatures } from '@tanstack/react-table'
-import { formatNumber, formatPrice, formatShare, formatUsd, formatVolume } from '../../lib/format'
+import {
+  formatFunding,
+  formatNumber,
+  formatPrice,
+  formatShare,
+  formatUsd,
+  formatVolume,
+} from '../../lib/format'
 import type { Row } from '../../lib/protocol/Row'
 import { Flash, PairName, Pct, WatchStar } from './cells'
 import { ALL_COLUMN_IDS } from './columnMeta'
@@ -100,6 +107,21 @@ export const columns = helper.columns([
     id: 'market_cap',
     header: 'Mkt cap',
     cell: (info) => formatUsd(info.getValue()),
+  }),
+  helper.accessor('funding_8h_pct', {
+    id: 'funding_8h_pct',
+    header: 'Funding 8h',
+    cell: (info) => formatFunding(info.getValue()),
+  }),
+  helper.accessor('open_interest_usd', {
+    id: 'open_interest_usd',
+    header: 'OI',
+    cell: (info) => formatUsd(info.getValue()),
+  }),
+  helper.accessor('oi_change_24h_pct', {
+    id: 'oi_change_24h_pct',
+    header: 'OI chg 24h',
+    cell: (info) => <Pct value={info.getValue()} />,
   }),
   helper.accessor('rsi14_15m', {
     id: 'rsi14_15m',

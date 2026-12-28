@@ -60,6 +60,12 @@ export function formatUsd(value: number | null): string {
   return value === null || !Number.isFinite(value) ? MISSING : `$${compact.format(value)}`
 }
 
+/** A funding rate in percent, e.g. `+0.0100%`. Rates are tiny, so 4 decimals. */
+export function formatFunding(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return MISSING
+  return `${value > 0 ? '+' : ''}${value.toFixed(4)}%`
+}
+
 /** A share from 0 to 100, e.g. `52.3%`. */
 export function formatShare(value: number | null): string {
   return value === null || !Number.isFinite(value) ? MISSING : `${fixed1.format(value)}%`

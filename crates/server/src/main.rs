@@ -27,7 +27,7 @@ use screeners_feeds::Venue;
 use screeners_feeds::depth::DepthHub;
 use screeners_feeds::info::{coingecko, fear_greed};
 use screeners_store::Store;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::alerts::Alerts;
 use crate::app::{AppState, Services};
@@ -100,6 +100,28 @@ async fn main() -> anyhow::Result<()> {
     if let Some(url) = &cfg.fear_greed_url {
         tokio::spawn(fear_greed::run(url.clone(), events_tx.clone(), keep));
     }
+    let futures = match &cfg.futures {
+        Some(fc) => {
+            tracing::info!(exchanges = ?fc.venues.iter().map(|v| v.as_str()).collect::<Vec<_>>(), "futures data");
+            let (board_tx, board_rx) = watch::channel(Arc::default());
+            let (history, keep) = match &store {
+                Some(store) => (
+                    outside::open_interest_history(store).await,
+                    Some(outside::open_interest_keeper(store.clone())),
+                ),
+                None => (Vec::new(), None),
+            };
+            tokio::spawn(screeners_feeds::futures::run(
+                fc.clone(),
+                events_tx.clone(),
+                board_tx,
+                history,
+                keep,
+            ));
+            Some(board_rx)
+        }
+        None => None,
+    };
     drop(events_tx);
     tokio::spawn(engine.run(events_rx));
 
@@ -134,7 +156,7 @@ async fn main() -> anyhow::Result<()> {
         .iter()
         .find(|(exchange, _)| *exchange == Exchange::Binance)
         .map(|(_, venue)| DepthHub::binance(&venue.ws_url));
-    let services = Services { store, charts, auth, alerts, push, mailer, depth };
+    let services = Services { store, charts, auth, alerts, push, mailer, depth, futures };
     let router = app::router(AppState::new(cfg, snapshots, services));
     let listener =
         tokio::net::TcpListener::bind(bind).await.with_context(|| format!("binding {bind}"))?;

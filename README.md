@@ -46,6 +46,10 @@ full chart with indicators and drawing tools. Everything updates live.
   the price change over 1h to 30 days
 - An RSI map: the busiest coins placed by RSI 14 on 15m, 1h, 4h or 1d, with
   a sortable table of all four
+- A futures page with funding rates, open interest (with 1h, 4h and 24h
+  change and a 30-day history), liquidations and long/short ratios from
+  Binance, Bybit, OKX and Hyperliquid; funding and open interest are also
+  screener columns. Read-only market data: no orders, no API keys
 
 **Chart any coin**
 

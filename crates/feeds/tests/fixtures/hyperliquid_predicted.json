@@ -1,0 +1,2 @@
+[["BTC",[["BinPerp",{"fundingRate":"0.0000339","nextFundingTime":1798444800000,"fundingIntervalHours":8}],["HlPerp",{"fundingRate":"0.0000073933","nextFundingTime":1798430400000,"fundingIntervalHours":1}],["BybitPerp",{"fundingRate":"-0.00003375","nextFundingTime":1798444800000,"fundingIntervalHours":8}]]],
+ ["kPEPE",[["BinPerp",null],["HlPerp",{"fundingRate":"0.0000110","nextFundingTime":1798430400000,"fundingIntervalHours":1}],["BybitPerp",{"fundingRate":"0.0001","nextFundingTime":1798444800000,"fundingIntervalHours":4}]]]]

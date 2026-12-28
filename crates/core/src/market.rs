@@ -310,6 +310,8 @@ pub enum MarketEvent {
     Coins(Vec<CoinInfo>),
     Global(GlobalNumbers),
     FearGreed(FearGreed),
+    /// Funding and open interest by coin, replacing the last list.
+    Futures(Vec<crate::futures::CoinFutures>),
 }
 
 #[cfg(test)]

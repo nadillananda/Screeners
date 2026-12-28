@@ -114,6 +114,15 @@ pub struct RowPatch {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     #[ts(optional)]
     pub price_gap_pct: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub funding_8h_pct: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub open_interest_usd: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub oi_change_24h_pct: Option<Option<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub stale: Option<bool>,
@@ -208,6 +217,9 @@ impl RowPatch {
         metric!(market_cap, MarketCap);
         metric!(market_cap_rank, MarketCapRank);
         metric!(price_gap_pct, PriceGapPct);
+        metric!(funding_8h_pct, Funding8hPct);
+        metric!(open_interest_usd, OpenInterestUsd);
+        metric!(oi_change_24h_pct, OiChange24hPct);
     }
 }
 
@@ -245,6 +257,9 @@ mod tests {
             market_cap_rank: None,
             markets: None,
             price_gap_pct: None,
+            funding_8h_pct: None,
+            open_interest_usd: None,
+            oi_change_24h_pct: None,
             stale: false,
             updated_at: 1,
         }

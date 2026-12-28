@@ -1,0 +1,146 @@
+.search {
+  width: 9rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.sources li[data-ok="true"] strong {
+  color: var(--up);
+}
+
+.sources li[data-ok="false"] strong {
+  color: var(--text-muted);
+}
+
+.sourceNote {
+  flex-basis: 100%;
+  font-size: var(--text-xs);
+}
+
+.tag {
+  margin-left: var(--space-1);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.table th:first-child {
+  text-align: left;
+}
+
+.table td[data-sign="1"] {
+  color: var(--up);
+}
+
+.table td[data-sign="-1"] {
+  color: var(--down);
+}
+
+.table tr[aria-current="true"] {
+  background: var(--accent-soft);
+}
+
+.linkish {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.history {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.historyTitle {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.close {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.chart {
+  display: block;
+  width: 100%;
+  height: 140px;
+  margin: var(--space-2) 0;
+}
+
+.chart path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.ratio {
+  display: inline-block;
+  min-width: 7.5rem;
+  padding: 0 var(--space-1);
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--up) 22%, transparent) var(--long),
+    color-mix(in srgb, var(--down) 22%, transparent) var(--long)
+  );
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 720px) {
+  .table {
+    display: block;
+    overflow-x: auto;
+  }
+}

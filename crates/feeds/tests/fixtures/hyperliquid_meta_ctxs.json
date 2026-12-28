@@ -1,0 +1,4 @@
+[{"universe":[{"szDecimals":5,"name":"BTC","maxLeverage":40},{"szDecimals":1,"name":"MATIC","maxLeverage":20,"isDelisted":true},{"szDecimals":0,"name":"kPEPE","maxLeverage":10}]},
+ [{"funding":"0.0000073943","openInterest":"50232.64026","prevDayPx":"49238.0","dayNtlVlm":"2552215110.45","premium":"-0.00047","oraclePx":"48295.6","markPx":"48272.0","midPx":"48272.5","impactPxs":["48269.9","48273.0"],"dayBaseVlm":"51571.63"},
+  {"funding":"0.0000125","openInterest":"0.0","prevDayPx":"0.4","dayNtlVlm":"0.0","premium":null,"oraclePx":"0.4","markPx":"0.4","midPx":null,"impactPxs":null,"dayBaseVlm":"0.0"},
+  {"funding":"0.0000110","openInterest":"9000000.0","prevDayPx":"0.0105","dayNtlVlm":"30000000.0","premium":"0.0001","oraclePx":"0.0104","markPx":"0.0104","midPx":"0.0104","impactPxs":["0.0104","0.0104"],"dayBaseVlm":"2800000000.0"}]]

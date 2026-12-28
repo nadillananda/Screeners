@@ -31,12 +31,16 @@ const MarketHeatmap = lazy(() =>
   import('../features/market/MarketHeatmap').then((m) => ({ default: m.MarketHeatmap })),
 )
 const RsiMap = lazy(() => import('../features/market/RsiMap').then((m) => ({ default: m.RsiMap })))
+const FuturesPage = lazy(() =>
+  import('../features/futures/FuturesPage').then((m) => ({ default: m.FuturesPage })),
+)
 
 /** Pages in the header, besides charts. */
 const PAGES: { view: View | null; label: string }[] = [
   { view: null, label: 'Screener' },
   { view: 'heatmap', label: 'Heatmap' },
   { view: 'rsi', label: 'RSI map' },
+  { view: 'futures', label: 'Futures' },
 ]
 
 const PALETTE_KEY = 'screeners.palette'
@@ -163,7 +167,13 @@ export function App() {
       ) : route.view ? (
         <main className={styles.main}>
           <Suspense fallback={<p className={styles.loading}>Loading…</p>}>
-            {route.view === 'heatmap' ? <MarketHeatmap /> : <RsiMap />}
+            {route.view === 'heatmap' ? (
+              <MarketHeatmap />
+            ) : route.view === 'futures' ? (
+              <FuturesPage />
+            ) : (
+              <RsiMap />
+            )}
           </Suspense>
         </main>
       ) : (

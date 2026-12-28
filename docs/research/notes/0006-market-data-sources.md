@@ -30,6 +30,10 @@ which of them answer from the maintainer's network?
 
 We did not try to get around any block.
 
+Update 2026-12-28: `fapi.binance.com`, `fstream.binance.com`, OKX and Bybit
+resolve normally again from the maintainer's network (the change was on the
+network side). The futures sources were checked live from then on.
+
 ### Terms and limits
 
 | Source | What we found | Confidence |

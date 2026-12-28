@@ -4,6 +4,7 @@ use std::time::Duration;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::routing::{get, post};
 use axum::{Router, middleware};
+use screeners_core::FuturesBoard;
 use screeners_engine::Snapshot;
 use screeners_feeds::depth::DepthHub;
 use screeners_store::Store;
@@ -24,7 +25,9 @@ use crate::email::Mailer;
 use crate::net::{self, ConnLimiter, RateLimiter};
 use crate::push::Push;
 use crate::routes::email::EmailLimiter;
-use crate::routes::{alerts, auth, candles, email, health, market, me, push, screens, stream};
+use crate::routes::{
+    alerts, auth, candles, email, futures, health, market, me, push, screens, stream,
+};
 
 /// Synced drawings for one coin are the largest bodies.
 const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -49,6 +52,9 @@ pub struct AppState {
     pub mailer: Option<Arc<Mailer>>,
     /// Live order books and trades (Binance only).
     pub depth: Option<DepthHub>,
+    /// Funding, open interest, long/short and liquidations. `None` with
+    /// `FUTURES=off`.
+    pub futures: Option<watch::Receiver<Arc<FuturesBoard>>>,
     pub email_limiter: Arc<EmailLimiter>,
     pub api_limiter: Arc<RateLimiter>,
     pub auth_limiter: Arc<RateLimiter>,
@@ -66,11 +72,12 @@ pub struct Services {
     pub mailer: Option<Arc<Mailer>>,
     /// Live order books and trades (Binance only).
     pub depth: Option<DepthHub>,
+    pub futures: Option<watch::Receiver<Arc<FuturesBoard>>>,
 }
 
 impl AppState {
     pub fn new(cfg: Config, snapshots: watch::Receiver<Arc<Snapshot>>, services: Services) -> Self {
-        let Services { store, charts, auth, alerts, push, mailer, depth } = services;
+        let Services { store, charts, auth, alerts, push, mailer, depth, futures } = services;
         Self {
             charts,
             auth,
@@ -78,6 +85,7 @@ impl AppState {
             push,
             mailer,
             depth,
+            futures,
             email_limiter: Arc::new(EmailLimiter::default()),
             auth_limiter: Arc::new(RateLimiter::new(AUTH_PER_MINUTE, Duration::from_secs(60))),
             api_limiter: Arc::new(RateLimiter::new(
@@ -97,6 +105,8 @@ pub fn router(state: AppState) -> Router {
         .route("/symbols", get(market::symbols))
         .route("/coins/{base}", get(market::coin))
         .route("/presets", get(market::presets))
+        .route("/futures", get(futures::board))
+        .route("/futures/open-interest/{base}", get(futures::open_interest))
         .route("/candles", get(candles::list))
         .route("/screens", post(screens::create))
         .route("/screens/{slug}", get(screens::get))

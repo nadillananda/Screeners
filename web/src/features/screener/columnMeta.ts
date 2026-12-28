@@ -12,6 +12,7 @@ export const COLUMN_GROUPS = [
   'Trend',
   'Volatility',
   'Market cap',
+  'Futures',
 ] as const
 export type ColumnGroup = (typeof COLUMN_GROUPS)[number]
 
@@ -88,6 +89,21 @@ export const COLUMN_HELP: Record<string, ColumnInfo> = {
     help: 'Price times circulating supply, in US dollars (CoinGecko, every 10 minutes)',
     group: 'Market cap',
   },
+  funding_8h_pct: {
+    label: 'Funding 8h',
+    help: 'Perpetual futures funding as an 8-hour rate, averaged over the futures exchanges. Positive means longs pay shorts',
+    group: 'Futures',
+  },
+  open_interest_usd: {
+    label: 'Open interest',
+    help: 'Value of open futures positions in US dollars, added up over the futures exchanges',
+    group: 'Futures',
+  },
+  oi_change_24h_pct: {
+    label: 'OI chg 24h',
+    help: 'Change in open interest over the last 24 hours',
+    group: 'Futures',
+  },
   rsi14_15m: {
     label: 'RSI 15m',
     help: 'RSI 14 on 15-minute bars, from 0 to 100. Under 30 is often called oversold, over 70 overbought',
@@ -155,8 +171,9 @@ export const ADDED_HIDDEN = [
     ],
   },
   { v: 3, ids: ['price_gap_pct', 'market_cap_rank'] },
+  { v: 4, ids: ['funding_8h_pct', 'open_interest_usd', 'oi_change_24h_pct'] },
 ] as const
-export const LAYOUT_VERSION = 3
+export const LAYOUT_VERSION = 4
 
 /** Grid track per column; anything not listed gets the default. */
 export const COLUMN_WIDTH: Record<string, string> = {
