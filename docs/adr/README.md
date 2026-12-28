@@ -29,3 +29,4 @@ write a new record that replaces the old one and link the two.
 | [0018](0018-coin-and-market-data-sources.md) | Coin and market-wide data from CoinGecko and alternative.me | Accepted |
 | [0019](0019-read-only-futures-data.md) | Read-only futures market data | Accepted |
 | [0020](0020-rows-as-patches.md) | Rows as patches: only shown and changed fields | Accepted |
+| [0021](0021-more-timeframes-over-rest.md) | More timeframes over REST, not more streams | Accepted |

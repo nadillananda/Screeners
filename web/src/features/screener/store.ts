@@ -8,7 +8,7 @@ import type { Row } from '../../lib/protocol/Row'
 import type { Screen } from '../../lib/protocol/Screen'
 import { load, save } from '../../lib/storage'
 import type { StreamStatus } from '../../workers/messages'
-import { ALL_COLUMN_IDS } from './columnMeta'
+import { ADDED_HIDDEN, ALL_COLUMN_IDS, LAYOUT_VERSION } from './columnMeta'
 import { DEFAULT_SCREEN, isField, MAX_CONDITIONS, MAX_ROWS } from './fields'
 import {
   type ColumnLayout,
@@ -18,6 +18,7 @@ import {
   orderedIds,
   resizeColumn,
   toggleHidden,
+  withAddedHidden,
 } from './layout'
 
 const WATCHLIST_KEY = 'screeners.watchlist'
@@ -28,10 +29,22 @@ const OLD_HIDDEN_KEY = 'screeners.hiddenColumns'
 const NO_MATCH = ['none:none-none']
 export const MAX_WATCHLIST = 300
 
+/**
+ * A layout read from storage, an account or a link: known columns only, and
+ * the columns added since it was saved start hidden.
+ */
+export function readLayout(raw: unknown): ColumnLayout {
+  return withAddedHidden(normalizeLayout(raw, ALL_COLUMN_IDS), ADDED_HIDDEN, LAYOUT_VERSION)
+}
+
+/** The columns a first-time visitor sees. */
+export const DEFAULT_LAYOUT: ColumnLayout = readLayout(EMPTY_LAYOUT)
+
 function savedLayout(): ColumnLayout {
   const stored = load<unknown>(LAYOUT_KEY, null)
-  if (stored != null) return normalizeLayout(stored, ALL_COLUMN_IDS)
-  return normalizeLayout({ hidden: load<unknown>(OLD_HIDDEN_KEY, []) }, ALL_COLUMN_IDS)
+  if (stored != null) return readLayout(stored)
+  const old = load<unknown>(OLD_HIDDEN_KEY, null)
+  return old != null ? readLayout({ hidden: old }) : DEFAULT_LAYOUT
 }
 
 export type View = 'all' | 'watchlist'
@@ -81,6 +94,8 @@ interface ScreenerState {
   /** Replaces the watchlist, e.g. with the copy synced to the account. */
   setWatchlist: (ids: string[]) => void
   toggleColumn: (id: string) => void
+  /** Shows or hides several columns at once, such as a whole group. */
+  setColumnsHidden: (ids: readonly string[], hidden: boolean) => void
   moveColumn: (id: string, toIndex: number) => void
   resizeColumn: (id: string, width: number | null) => void
   resetColumns: () => void
@@ -174,7 +189,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
         sharedName: name,
       })
       if (layout != null) {
-        update({ layout: normalizeLayout(layout, ALL_COLUMN_IDS), layoutOwned: false })
+        update({ layout: readLayout(layout), layoutOwned: false })
       }
     },
     setQuotes: (quotes) => edit((s) => ({ ...s, quotes })),
@@ -212,11 +227,18 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       update({ watchlist: next })
     },
     toggleColumn: (id) => changeLayout((l) => toggleHidden(l, id)),
+    setColumnsHidden: (ids, hidden) =>
+      changeLayout((l) => ({
+        ...l,
+        hidden: hidden
+          ? [...new Set([...l.hidden, ...ids])]
+          : l.hidden.filter((x) => !ids.includes(x)),
+      })),
     moveColumn: (id, toIndex) => changeLayout((l) => moveColumn(l, ALL_COLUMN_IDS, id, toIndex)),
     resizeColumn: (id, width) => changeLayout((l) => resizeColumn(l, id, width)),
-    resetColumns: () => changeLayout(() => EMPTY_LAYOUT),
+    resetColumns: () => changeLayout(() => DEFAULT_LAYOUT),
     setLayout: (layout) => {
-      const clean = normalizeLayout(layout, ALL_COLUMN_IDS)
+      const clean = readLayout(layout)
       save(LAYOUT_KEY, clean)
       update({ layout: clean, layoutOwned: true })
     },

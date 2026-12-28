@@ -73,7 +73,12 @@ impl Config {
                 top_n: parse("TRACK_TOP_N", "200")?,
                 interval: parse::<Interval>("CANDLE_INTERVAL", "1h")?,
                 backfill: parse("BACKFILL_BARS", "200")?,
-                store_interval: store_candles.then_some(Interval::M1),
+                minute_backfill: defaults.minute_backfill,
+                polled: if var("EXTRA_TIMEFRAMES").is_some_and(|v| v == "off") {
+                    Vec::new()
+                } else {
+                    defaults.polled
+                },
             },
             store_candles,
             vapid_private_key: var("VAPID_PRIVATE_KEY"),

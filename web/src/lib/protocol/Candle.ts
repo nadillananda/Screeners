@@ -8,4 +8,9 @@ open_time: number, open: number, high: number, low: number, close: number,
 /**
  * Volume in the base asset.
  */
-volume: number, };
+volume: number, 
+/**
+ * Part of `volume` where the buyer took the ask, when the exchange
+ * reports it (Binance does).
+ */
+taker_buy_volume?: number, };

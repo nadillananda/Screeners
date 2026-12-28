@@ -240,6 +240,11 @@ impl SpotApi for Coinbase {
         Arc::new(CoinbaseTrades::new(self.ws_url.clone()))
     }
 
+    /// 10 public calls a second: 5 is half.
+    fn rest_gap(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(200)
+    }
+
     async fn stream_tickers(
         self: Arc<Self>,
         ids: Arc<HashMap<String, String>>,
@@ -314,7 +319,7 @@ mod tests {
     const HOUR: i64 = 3_600_000;
 
     fn bar(open_time: i64, open: f64, high: f64, low: f64, close: f64, volume: f64) -> Candle {
-        Candle { open_time, open, high, low, close, volume }
+        Candle { open_time, open, high, low, close, volume, taker_buy_volume: None }
     }
 
     #[test]

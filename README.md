@@ -25,14 +25,17 @@ full chart with indicators and drawing tools. Everything updates live.
 **Screen the market**
 
 - Live 24h stats for every Binance spot pair in USDT, USDC and USD
-- RSI 14, distance from EMA 20 and EMA 50, ATR 14 and relative volume for the
-  200 most traded pairs, updating with the open candle
+- For the 200 most traded pairs: price change over 1h, 4h, 7 days and 30
+  days; RSI 14 on 15m, 1h, 4h and 1d; distance from EMA 20, EMA 50 and the
+  50- and 200-day EMAs; ATR 14, relative volume and buy share, all updating
+  with the live price
 - Presets (top gainers, top losers, volume spike, oversold, overbought), quick
   quote tabs, search with the `/` key, and custom filters
 - A summary strip with market breadth, 24h volume and an average-RSI gauge
 - A watchlist with stars, and share any screen as a link
-- Columns you can hide, drag into any order and resize; the layout travels
-  with a shared link
+- Columns in groups you can show at once, hide, drag into any order and
+  resize; the layout travels with a shared link, and "Show more" reaches
+  every pair
 
 **Chart any coin**
 

@@ -3,4 +3,4 @@
 /**
  * A numeric column that can be filtered and sorted on.
  */
-export type Field = "price" | "change_24h_pct" | "quote_volume_24h" | "rsi14" | "ema20_dist_pct" | "ema50_dist_pct" | "atr14_pct" | "rel_volume";
+export type Field = "price" | "change_24h_pct" | "quote_volume_24h" | "rsi14" | "ema20_dist_pct" | "ema50_dist_pct" | "atr14_pct" | "rel_volume" | "change_1h_pct" | "change_4h_pct" | "change_7d_pct" | "change_30d_pct" | "rsi14_15m" | "rsi14_4h" | "rsi14_1d" | "ema50_1d_dist_pct" | "ema200_1d_dist_pct" | "buy_share_1h" | "buy_share_24h";

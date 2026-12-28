@@ -19,4 +19,8 @@ upserts: Array<RowPatch>,
 /**
  * Ids of rows that no longer match.
  */
-removed: Array<string>, } | { "type": "candle", pair_id: string, interval: Interval, candle: Candle, closed: boolean, } | { "type": "resync_candles", pair_id: string, interval: Interval, } | { "type": "pair_row", row: Row, } | { "type": "summary", summary: MarketSummary, } | { "type": "alert", alert: AlertEvent, } | { "type": "error", code: ErrorCode, message: string, } | { "type": "pong" };
+removed: Array<string>, } | { "type": "candle", pair_id: string, interval: Interval, candle: Candle, closed: boolean, } | { "type": "resync_candles", pair_id: string, interval: Interval, } | { "type": "pair_row", 
+/**
+ * Boxed: a row is much bigger than the other messages.
+ */
+row: Row, } | { "type": "summary", summary: MarketSummary, } | { "type": "alert", alert: AlertEvent, } | { "type": "error", code: ErrorCode, message: string, } | { "type": "pong" };

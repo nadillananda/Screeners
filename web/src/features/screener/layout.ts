@@ -10,6 +10,14 @@ export interface ColumnLayout {
   /** Width in pixels for columns the user resized. */
   widths: Record<string, number>
   hidden: string[]
+  /** Format version, for hiding columns added since (see `withAddedHidden`). */
+  v?: number
+}
+
+/** Columns that start hidden, and the layout version that added them. */
+export interface AddedHidden {
+  v: number
+  ids: readonly string[]
 }
 
 /** Star and symbol always come first and cannot be hidden or moved. */
@@ -41,7 +49,24 @@ export function normalizeLayout(raw: unknown, known: readonly string[]): ColumnL
     order: ids(r.order).filter((id) => !isPinned(id)),
     widths,
     hidden: ids(r.hidden).filter((id) => !isPinned(id)),
+    ...(typeof r.v === 'number' ? { v: r.v } : {}),
   }
+}
+
+/**
+ * Hides the columns added (hidden by default) after `layout` was saved, and
+ * stamps it with `version`. A layout already at `version` is left alone, so
+ * a column the user turned on stays on.
+ */
+export function withAddedHidden(
+  layout: ColumnLayout,
+  added: readonly AddedHidden[],
+  version: number,
+): ColumnLayout {
+  const from = layout.v ?? 1
+  if (from >= version) return layout
+  const extra = added.filter((a) => a.v > from).flatMap((a) => a.ids)
+  return { ...layout, hidden: [...new Set([...layout.hidden, ...extra])], v: version }
 }
 
 export function clampWidth(w: number): number {
@@ -129,10 +154,16 @@ export function minTableWidth(
   }, 0)
 }
 
-export function isDefaultLayout(layout: ColumnLayout): boolean {
+/** True when `layout` shows the default columns in the default order and widths. */
+export function isDefaultLayout(
+  layout: ColumnLayout,
+  defaults: ColumnLayout = EMPTY_LAYOUT,
+): boolean {
+  const hidden = new Set(layout.hidden)
   return (
     layout.order.length === 0 &&
-    layout.hidden.length === 0 &&
-    Object.keys(layout.widths).length === 0
+    Object.keys(layout.widths).length === 0 &&
+    hidden.size === defaults.hidden.length &&
+    defaults.hidden.every((id) => hidden.has(id))
   )
 }

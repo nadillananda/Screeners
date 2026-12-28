@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Approved to build on 2026-12-27; in progress (phase 1 done) |
+| Status | Approved to build on 2026-12-27; in progress (phases 1 and 2 done) |
 | Owner | @nadillananda |
 | Written | 2026-12-27, from the QA pass of the same day |
 | Builds on | [PRD.md](PRD.md), the main product requirements |
@@ -68,12 +68,12 @@ Defaults picked for this release. Each is easy to change; say so in review.
 | A21 | Clear quote tabs | P2 | 1 | Done |
 | A22 | Startup no longer times out on Binance's pair list | P1 | 1 | Done |
 | B1 | Screener shortcut list and row density | P1 | 3 | Planned |
-| B2 | Indicators on 15m, 1h, 4h and 1d | P0 | 2 | Planned |
+| B2 | Indicators on 15m, 1h, 4h and 1d | P0 | 2 | Done |
 | B3 | One row per coin | P1 | 3 | Planned |
 | B4 | Alerts: once or every time, with an end date | P1 | 6 | Planned |
-| B5 | Column groups | P2 | 2 | Planned |
+| B5 | Column groups | P2 | 2 | Done |
 | C1 | Market cap and rank | P0 | 3 | Planned |
-| C2 | Price change over 1h, 4h, 7d and 30d | P0 | 2 | Planned |
+| C2 | Price change over 1h, 4h, 7d and 30d | P0 | 2 | Done |
 | C3 | Global numbers: market cap, dominance, Fear & Greed | P1 | 3 | Planned |
 | C4 | RSI heatmap | P1 | 3 | Planned |
 | C5 | Market heatmap | P1 | 3 | Planned |
@@ -81,11 +81,11 @@ Defaults picked for this release. Each is easy to change; say so in review.
 | C7 | Order book | P1 | 4 | Planned |
 | C8 | Large trades | P1 | 4 | Planned |
 | C9 | Futures: funding, open interest, liquidations, long/short | P1 | 5 | Planned |
-| C10 | Buy pressure | P2 | 2 | Planned |
+| C10 | Buy pressure | P2 | 2 | Done |
 | C11 | CSV export | P2 | 3 | Planned |
 | D1 | Prometheus metrics | P1 | 6 | Planned |
 | D2 | Latency probe | P1 | 6 | Planned |
-| D3 | Smaller updates | P1 | 2 | Planned |
+| D3 | Smaller updates | P1 | 2 | Done |
 | D4 | Load test at 1,000 and 5,000 clients | P1 | 6 | Planned |
 
 P0 must ship in 0.4. P1 should ship. P2 ships if time allows.
@@ -215,10 +215,10 @@ the column layout.
 **B2. Indicators on more timeframes (P0, section 7.3).** New columns: RSI 14
 on 15m, 4h and 1d next to today's 1h column, and distance from the 50-day
 and 200-day EMA. All can be filtered and sorted.
-How: for the top pairs the engine follows 15m, 1h and 1d candles. 4h bars
-are built from 1h bars on the same UTC boundaries the exchanges use, so no
-extra streams are needed. History loaded at start: 200 bars of 15m, 1,000
-of 1h and 365 of 1d.
+How: the 1h timeframe and 1-minute bars stay on live streams. 15m, 4h and
+1d bars load over REST at start (200, 200 and 365 bars) and are refreshed
+just after each bar closes, so no extra streams are needed; their live
+values use the current price (ADR 0021).
 Done when: for BTC, ETH and SOL each RSI column is within 1 point of the
 chart's RSI 14 on the same timeframe.
 
@@ -326,7 +326,9 @@ also a metric.
 
 **D3. Smaller updates (P1).** Updates carry only the fields a client shows,
 and only the ones that changed, instead of whole rows. This has to land
-before the new columns roughly double the size of a row.
+before the new columns roughly double the size of a row. Measured: a
+typical update now carries about 6 values (208 bytes) instead of the whole
+25-field row (about 520 bytes) (ADR 0020).
 
 **D4. Load test (P1, main PRD section 8).** `tools/loadtest` opens many
 WebSocket clients with the default screen and reports message rate, bytes,
@@ -368,7 +370,7 @@ supported region, the Futures page labels their data "not checked live".
 | Phase | Items | Pull requests |
 |---|---|---|
 | 1. Fixes | A1 to A22 | #22 |
-| 2. Screener columns | B2, C2, C10, D3, B5 | |
+| 2. Screener columns | B2, C2, C10, D3, B5 | #23 |
 | 3. Coins and the market | C1, C3, C4, C5, B3, C11, B1 | |
 | 4. Chart panels | C6, C7, C8 | |
 | 5. Futures | C9 | |

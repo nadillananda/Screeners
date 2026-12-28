@@ -139,6 +139,11 @@ impl SpotApi for Bybit {
     fn kline_protocol(&self) -> Arc<dyn StreamProtocol> {
         Arc::new(BybitKlines { ws_url: self.ws_url.clone() })
     }
+
+    /// About 600 calls per 5 seconds per IP: 20 a second is well under half.
+    fn rest_gap(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(50)
+    }
 }
 
 /// `kline.<interval>.<symbol>` topics on the public spot endpoint.

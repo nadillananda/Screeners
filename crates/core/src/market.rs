@@ -181,7 +181,7 @@ impl std::str::FromStr for Interval {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Candle {
     /// Bar open time, Unix milliseconds.
@@ -193,6 +193,11 @@ pub struct Candle {
     pub close: f64,
     /// Volume in the base asset.
     pub volume: f64,
+    /// Part of `volume` where the buyer took the ask, when the exchange
+    /// reports it (Binance does).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub taker_buy_volume: Option<f64>,
 }
 
 /// Rolling 24 hour statistics for a pair.

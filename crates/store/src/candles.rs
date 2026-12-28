@@ -89,6 +89,7 @@ impl Store {
                     low: r.try_get("low")?,
                     close: r.try_get("close")?,
                     volume: r.try_get("volume")?,
+                    taker_buy_volume: None,
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()?;

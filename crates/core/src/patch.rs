@@ -69,6 +69,39 @@ pub struct RowPatch {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     #[ts(optional)]
     pub rel_volume: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub change_1h_pct: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub change_4h_pct: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub change_7d_pct: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub change_30d_pct: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub rsi14_15m: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub rsi14_4h: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub rsi14_1d: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub ema50_1d_dist_pct: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub ema200_1d_dist_pct: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub buy_share_1h: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub buy_share_24h: Option<Option<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub stale: Option<bool>,
@@ -145,6 +178,17 @@ impl RowPatch {
         metric!(ema50_dist_pct, Ema50DistPct);
         metric!(atr14_pct, Atr14Pct);
         metric!(rel_volume, RelVolume);
+        metric!(change_1h_pct, Change1hPct);
+        metric!(change_4h_pct, Change4hPct);
+        metric!(change_7d_pct, Change7dPct);
+        metric!(change_30d_pct, Change30dPct);
+        metric!(rsi14_15m, Rsi14M15);
+        metric!(rsi14_4h, Rsi14H4);
+        metric!(rsi14_1d, Rsi14D1);
+        metric!(ema50_1d_dist_pct, Ema50D1DistPct);
+        metric!(ema200_1d_dist_pct, Ema200D1DistPct);
+        metric!(buy_share_1h, BuyShare1h);
+        metric!(buy_share_24h, BuyShare24h);
     }
 }
 
@@ -167,6 +211,17 @@ mod tests {
             ema50_dist_pct: Some(2.0),
             atr14_pct: Some(3.0),
             rel_volume: Some(1.5),
+            change_1h_pct: None,
+            change_4h_pct: None,
+            change_7d_pct: None,
+            change_30d_pct: None,
+            rsi14_15m: None,
+            rsi14_4h: None,
+            rsi14_1d: None,
+            ema50_1d_dist_pct: None,
+            ema200_1d_dist_pct: None,
+            buy_share_1h: None,
+            buy_share_24h: None,
             stale: false,
             updated_at: 1,
         }

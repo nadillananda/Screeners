@@ -10,7 +10,10 @@ describe('fields', () => {
   })
 
   it('describes conditions in plain words', () => {
-    expect(describeCondition({ field: 'rsi14', rule: { op: 'lt', value: 30 } })).toBe('RSI 14 < 30')
+    expect(describeCondition({ field: 'rsi14', rule: { op: 'lt', value: 30 } })).toBe('RSI 1h < 30')
+    expect(describeCondition({ field: 'rsi14_4h', rule: { op: 'gt', value: 70 } })).toBe(
+      'RSI 4h > 70',
+    )
     expect(
       describeCondition({ field: 'change_24h_pct', rule: { op: 'between', min: 1, max: 5 } }),
     ).toBe('Change 24h % 1 to 5')

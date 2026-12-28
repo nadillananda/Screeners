@@ -391,8 +391,15 @@ mod tests {
     fn viewers_receive_published_candles() {
         let mut reg = Registry::new(10);
         let mut rx = reg.watch("x".into()).unwrap_or_else(|| panic!("watch"));
-        let candle =
-            Candle { open_time: 1, open: 1.0, high: 2.0, low: 0.5, close: 1.5, volume: 3.0 };
+        let candle = Candle {
+            open_time: 1,
+            open: 1.0,
+            high: 2.0,
+            low: 0.5,
+            close: 1.5,
+            volume: 3.0,
+            taker_buy_volume: None,
+        };
         reg.publish("x", HubEvent::Candle { candle, closed: false });
         assert_eq!(rx.try_recv().ok(), Some(HubEvent::Candle { candle, closed: false }));
     }

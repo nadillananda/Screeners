@@ -1,5 +1,5 @@
 import { createColumnHelper, tableFeatures } from '@tanstack/react-table'
-import { formatNumber, formatPrice, formatVolume } from '../../lib/format'
+import { formatNumber, formatPrice, formatShare, formatVolume } from '../../lib/format'
 import type { Row } from '../../lib/protocol/Row'
 import { Flash, PairName, Pct, WatchStar } from './cells'
 import { ALL_COLUMN_IDS } from './columnMeta'
@@ -35,19 +35,69 @@ export const columns = helper.columns([
       </Flash>
     ),
   }),
+  helper.accessor('change_1h_pct', {
+    id: 'change_1h_pct',
+    header: 'Chg 1h',
+    cell: (info) => <Pct value={info.getValue()} />,
+  }),
+  helper.accessor('change_4h_pct', {
+    id: 'change_4h_pct',
+    header: 'Chg 4h',
+    cell: (info) => <Pct value={info.getValue()} />,
+  }),
   helper.accessor('change_24h_pct', {
     id: 'change_24h_pct',
     header: 'Chg 24h',
     cell: (info) => <Pct value={info.getValue()} heat />,
+  }),
+  helper.accessor('change_7d_pct', {
+    id: 'change_7d_pct',
+    header: 'Chg 7d',
+    cell: (info) => <Pct value={info.getValue()} />,
+  }),
+  helper.accessor('change_30d_pct', {
+    id: 'change_30d_pct',
+    header: 'Chg 30d',
+    cell: (info) => <Pct value={info.getValue()} />,
   }),
   helper.accessor('quote_volume_24h', {
     id: 'quote_volume_24h',
     header: 'Vol 24h',
     cell: (info) => formatVolume(info.getValue()),
   }),
+  helper.accessor('rel_volume', {
+    id: 'rel_volume',
+    header: 'Rel vol',
+    cell: (info) => formatNumber(info.getValue()),
+  }),
+  helper.accessor('buy_share_1h', {
+    id: 'buy_share_1h',
+    header: 'Buy 1h',
+    cell: (info) => formatShare(info.getValue()),
+  }),
+  helper.accessor('buy_share_24h', {
+    id: 'buy_share_24h',
+    header: 'Buy 24h',
+    cell: (info) => formatShare(info.getValue()),
+  }),
+  helper.accessor('rsi14_15m', {
+    id: 'rsi14_15m',
+    header: 'RSI 15m',
+    cell: (info) => formatNumber(info.getValue()),
+  }),
   helper.accessor('rsi14', {
     id: 'rsi14',
-    header: 'RSI 14',
+    header: 'RSI 1h',
+    cell: (info) => formatNumber(info.getValue()),
+  }),
+  helper.accessor('rsi14_4h', {
+    id: 'rsi14_4h',
+    header: 'RSI 4h',
+    cell: (info) => formatNumber(info.getValue()),
+  }),
+  helper.accessor('rsi14_1d', {
+    id: 'rsi14_1d',
+    header: 'RSI 1d',
     cell: (info) => formatNumber(info.getValue()),
   }),
   helper.accessor('ema20_dist_pct', {
@@ -60,14 +110,19 @@ export const columns = helper.columns([
     header: 'vs EMA 50',
     cell: (info) => <Pct value={info.getValue()} />,
   }),
+  helper.accessor('ema50_1d_dist_pct', {
+    id: 'ema50_1d_dist_pct',
+    header: 'vs EMA 50d',
+    cell: (info) => <Pct value={info.getValue()} />,
+  }),
+  helper.accessor('ema200_1d_dist_pct', {
+    id: 'ema200_1d_dist_pct',
+    header: 'vs EMA 200d',
+    cell: (info) => <Pct value={info.getValue()} />,
+  }),
   helper.accessor('atr14_pct', {
     id: 'atr14_pct',
     header: 'ATR 14 %',
-    cell: (info) => formatNumber(info.getValue()),
-  }),
-  helper.accessor('rel_volume', {
-    id: 'rel_volume',
-    header: 'Rel vol',
     cell: (info) => formatNumber(info.getValue()),
   }),
 ])

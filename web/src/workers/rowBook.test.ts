@@ -2,23 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { Row } from '../lib/protocol/Row'
 import { applyPatch, RowBook } from './rowBook'
 
-const row = (id: string, price = 1): Row => ({
-  id,
-  exchange: 'binance',
-  base: id,
-  quote: 'USDT',
-  price,
-  price_decimals: null,
-  change_24h_pct: 0,
-  quote_volume_24h: 0,
-  rsi14: null,
-  ema20_dist_pct: null,
-  ema50_dist_pct: null,
-  atr14_pct: null,
-  rel_volume: null,
-  stale: false,
-  updated_at: 0,
-})
+const row = (id: string, price = 1): Row =>
+  applyPatch(undefined, { id, exchange: 'binance', base: id, quote: 'USDT', price })
 
 describe('RowBook', () => {
   it('replaces everything on snapshot', () => {

@@ -86,7 +86,8 @@ pub enum ServerMessage {
     },
     /// Latest table row for the watched chart's pair, for the chart header.
     PairRow {
-        row: Row,
+        /// Boxed: a row is much bigger than the other messages.
+        row: Box<Row>,
     },
     /// Market-wide numbers. Sent on connect and when they change, at most
     /// every couple of seconds.

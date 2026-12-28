@@ -76,6 +76,7 @@ pub(super) fn row_to_candle(row: &[String]) -> Result<Candle, FeedError> {
         low: parse_num(field(3)?)?,
         close: parse_num(field(4)?)?,
         volume: parse_num(field(5)?)?,
+        taker_buy_volume: None,
     })
 }
 

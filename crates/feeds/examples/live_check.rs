@@ -107,12 +107,7 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
 
     // 2. The whole feed for a short while.
     let (tx, mut rx) = mpsc::channel(100_000);
-    let spot = SpotConfig {
-        top_n: 3,
-        backfill: 60,
-        store_interval: Some(Interval::M1),
-        ..SpotConfig::default()
-    };
+    let spot = SpotConfig { top_n: 3, backfill: 60, ..SpotConfig::default() };
     let feed = tokio::spawn(venue.clone().run(spot, tx));
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     let mut volumes: HashMap<String, f64> = HashMap::new();
