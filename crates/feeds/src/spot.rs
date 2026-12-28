@@ -19,7 +19,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use screeners_core::{Candle, Exchange, Interval, MarketEvent, Pair, Ticker};
-use tokio::sync::{Mutex, Semaphore, broadcast::error::RecvError, mpsc};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use tokio::sync::{Mutex, Semaphore, broadcast::error::RecvError, mpsc, watch};
 use tokio::time::Instant;
 
 use crate::hub::{HubEvent, KlineHub, StreamProtocol};
@@ -57,7 +59,9 @@ impl Default for SpotConfig {
             top_n: 200,
             interval: Interval::H1,
             backfill: 200,
-            minute_backfill: Some(61),
+            // 62 closed bars plus the open one: a bar that closed an hour ago
+            // is there from the first second, for the 1-hour change.
+            minute_backfill: Some(63),
             polled: vec![(Interval::M15, 200), (Interval::H4, 200), (Interval::D1, 365)],
         }
     }
@@ -123,6 +127,8 @@ pub async fn run<A: SpotApi>(api: Arc<A>, cfg: SpotConfig, events: mpsc::Sender<
     let hub = KlineHub::spawn(api.kline_protocol(), top.len() * 2 + 8);
     let permits = Arc::new(Semaphore::new(BACKFILL_CONCURRENCY));
     let pacer = Arc::new(Pacer::new(api.rest_gap()));
+    let minute = cfg.minute_backfill.filter(|_| cfg.interval != Interval::M1);
+    let gate = Gate::new(top.len() * if minute.is_some() { 2 } else { 1 });
     for (native, pair_id) in &top {
         let follow_one = |interval, backfill| Follow {
             api: Arc::clone(&api),
@@ -133,10 +139,11 @@ pub async fn run<A: SpotApi>(api: Arc<A>, cfg: SpotConfig, events: mpsc::Sender<
             pair_id: pair_id.clone(),
             interval,
             backfill,
+            gate: Some(Arc::clone(&gate)),
             events: events.clone(),
         };
         tokio::spawn(follow_one(cfg.interval, Some(cfg.backfill)).run());
-        if let Some(bars) = cfg.minute_backfill.filter(|_| cfg.interval != Interval::M1) {
+        if let Some(bars) = minute {
             tokio::spawn(follow_one(Interval::M1, Some(bars)).run());
         }
         for &(interval, bars) in cfg.polled.iter().filter(|(i, _)| *i != cfg.interval) {
@@ -148,6 +155,7 @@ pub async fn run<A: SpotApi>(api: Arc<A>, cfg: SpotConfig, events: mpsc::Sender<
                 pair_id: pair_id.clone(),
                 interval,
                 bars,
+                gate: Arc::clone(&gate),
                 events: events.clone(),
             };
             tokio::spawn(poll.run());
@@ -184,6 +192,36 @@ async fn bootstrap<A: SpotApi>(
     Ok((ids, top))
 }
 
+/// Opens once every followed stream has loaded its history, so at startup
+/// the slower timeframes do not queue ahead of the main columns.
+struct Gate {
+    left: AtomicUsize,
+    open: watch::Sender<bool>,
+}
+
+/// Longest the slower timeframes wait for the gate, in case a history load
+/// never finishes.
+const GATE_TIMEOUT: Duration = Duration::from_secs(90);
+
+impl Gate {
+    fn new(streams: usize) -> Arc<Self> {
+        let (open, _) = watch::channel(streams == 0);
+        Arc::new(Self { left: AtomicUsize::new(streams), open })
+    }
+
+    /// One stream has its history.
+    fn done(&self) {
+        if self.left.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.open.send_replace(true);
+        }
+    }
+
+    async fn wait(&self) {
+        let mut rx = self.open.subscribe();
+        let _ = tokio::time::timeout(GATE_TIMEOUT, rx.wait_for(|open| *open)).await;
+    }
+}
+
 /// Spaces out REST calls to one exchange.
 struct Pacer {
     gap: Duration,
@@ -216,11 +254,13 @@ struct Poll<A> {
     pair_id: String,
     interval: Interval,
     bars: u16,
+    gate: Arc<Gate>,
     events: mpsc::Sender<MarketEvent>,
 }
 
 impl<A: SpotApi> Poll<A> {
     async fn run(self) {
+        self.gate.wait().await;
         if !self.fetch_until_done(self.bars).await {
             return;
         }
@@ -288,6 +328,8 @@ struct Follow<A> {
     interval: Interval,
     /// Load this many bars of history first (and again after a reconnect).
     backfill: Option<u16>,
+    /// Told once the first history load is over.
+    gate: Option<Arc<Gate>>,
     events: mpsc::Sender<MarketEvent>,
 }
 
@@ -296,10 +338,17 @@ impl<A: SpotApi> Follow<A> {
         // Subscribe first: updates wait in the channel while history loads.
         let Some(mut watch) = self.hub.watch(&self.native, self.interval).await else {
             tracing::warn!(pair = %self.pair_id, "no room for another candle stream");
+            if let Some(gate) = &self.gate {
+                gate.done();
+            }
             return;
         };
         let mut closer = Closer::default();
-        match self.load_history().await {
+        let loaded = self.load_history().await;
+        if let Some(gate) = &self.gate {
+            gate.done();
+        }
+        match loaded {
             Ok(open) => closer.prime(open),
             Err(_) => return,
         }
@@ -473,6 +522,27 @@ pub async fn poll_tickers<A: SpotApi>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_gate_opens_when_every_stream_has_history() {
+        let gate = Gate::new(2);
+        let waiting = tokio::spawn({
+            let gate = Arc::clone(&gate);
+            async move { gate.wait().await }
+        });
+        gate.done();
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished(), "one stream still loading");
+        gate.done();
+        tokio::time::timeout(Duration::from_secs(1), waiting)
+            .await
+            .unwrap_or_else(|_| panic!("the gate should be open"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        // A gate with nothing to wait for starts open.
+        tokio::time::timeout(Duration::from_secs(1), Gate::new(0).wait())
+            .await
+            .unwrap_or_else(|_| panic!("open from the start"));
+    }
 
     fn bar(t: i64) -> Candle {
         Candle {

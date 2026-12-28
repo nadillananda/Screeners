@@ -40,6 +40,13 @@ full chart with indicators and drawing tools. Everything updates live.
   resize; the layout travels with a shared link, and "Show more" reaches
   every pair
 
+**See the whole market**
+
+- A heatmap of the top coins, sized by market cap or volume and colored by
+  the price change over 1h to 30 days
+- An RSI map: the busiest coins placed by RSI 14 on 15m, 1h, 4h or 1d, with
+  a sortable table of all four
+
 **Chart any coin**
 
 - Timeframes from 1 minute to 1 week; ten chart types including Heikin

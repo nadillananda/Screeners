@@ -14,8 +14,9 @@ use screeners_core::{Candle, CoinInfo, Exchange, Interval, Pair, Row, Ticker, co
 
 /// Closed bars kept on the table timeframe: enough for the 7-day change.
 const HISTORY: usize = 500;
-/// 1-minute bars kept: an hour and a little more.
-const MINUTES: usize = 62;
+/// 1-minute bars kept: an hour and a few more, so the bar that closed an
+/// hour ago is always there.
+const MINUTES: usize = 64;
 /// Recent closes kept on the polled timeframes, for the change columns.
 const POLLED_CLOSES: usize = 40;
 
@@ -417,6 +418,18 @@ mod tests {
         assert_eq!(row.change_4h_pct, Some(10.0));
         assert_eq!(row.change_7d_pct, Some((110.0 - 88.0) / 88.0 * 100.0));
         assert_eq!(row.change_30d_pct, Some(100.0));
+    }
+
+    #[test]
+    fn the_hour_change_is_there_right_after_the_history_loads() {
+        // What the feed loads at start: 62 closed 1-minute bars up to the
+        // current minute. Twenty seconds into that minute the bar that
+        // closed at 11:00 is already in.
+        let mut s = PairState::new(pair(), Interval::H1);
+        s.on_ticker(ticker(101.0));
+        s.on_backfill(Interval::M1, &bars(Interval::M1, 62, NOON, |_| 100.0));
+        let row = s.row(UP, NOON + 20_000, &HashMap::new()).unwrap_or_else(|| panic!("row"));
+        assert_eq!(row.change_1h_pct, Some(1.0));
     }
 
     #[test]

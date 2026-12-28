@@ -10,6 +10,7 @@ mod email;
 mod error;
 mod net;
 mod outbound;
+mod outside;
 mod push;
 mod routes;
 mod telemetry;
@@ -86,12 +87,16 @@ async fn main() -> anyhow::Result<()> {
     for venue in &venues {
         tokio::spawn(venue.clone().run(cfg.spot.clone(), events_tx.clone()));
     }
+    if let Some(store) = &store {
+        outside::restore(store, &events_tx).await;
+    }
+    let keep = store.clone().map(outside::keeper);
     if let Some(cg) = &cfg.coingecko {
         tracing::info!(key = cg.api_key.is_some(), "market cap from CoinGecko");
-        tokio::spawn(coingecko::run(cg.clone(), events_tx.clone()));
+        tokio::spawn(coingecko::run(cg.clone(), events_tx.clone(), keep.clone()));
     }
     if let Some(url) = &cfg.fear_greed_url {
-        tokio::spawn(fear_greed::run(url.clone(), events_tx.clone()));
+        tokio::spawn(fear_greed::run(url.clone(), events_tx.clone(), keep));
     }
     drop(events_tx);
     tokio::spawn(engine.run(events_rx));

@@ -7,6 +7,7 @@ mod accounts;
 mod alerts;
 mod candles;
 mod email;
+mod outside;
 mod push;
 mod screens;
 

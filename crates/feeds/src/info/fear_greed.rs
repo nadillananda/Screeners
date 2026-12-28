@@ -8,7 +8,7 @@ use screeners_core::{FearGreed, MarketEvent};
 use serde::Deserialize;
 use tokio::sync::mpsc;
 
-use super::backoff;
+use super::{OnRefresh, backoff, check_rate, wait_after};
 use crate::{ErrorChain, FeedError, http_client};
 
 pub const DEFAULT_URL: &str = "https://api.alternative.me/fng/";
@@ -27,7 +27,8 @@ struct Entry {
 }
 
 /// Refreshes until the engine goes away.
-pub async fn run(url: String, events: mpsc::Sender<MarketEvent>) {
+/// `on_refresh` sees each good value, to keep it across restarts.
+pub async fn run(url: String, events: mpsc::Sender<MarketEvent>, on_refresh: Option<OnRefresh>) {
     let http = match http_client() {
         Ok(http) => http,
         Err(err) => {
@@ -38,17 +39,15 @@ pub async fn run(url: String, events: mpsc::Sender<MarketEvent>) {
     let mut backoff = backoff();
     loop {
         let result = async {
-            let answer: Answer = http
-                .get(&url)
-                .query(&[("limit", "2")])
-                .send()
-                .await?
-                .error_for_status()?
-                .json()
-                .await?;
+            let res = http.get(&url).query(&[("limit", "2")]).send().await?;
+            let answer: Answer = check_rate(res)?.json().await?;
             let index = parse(answer)
                 .ok_or_else(|| FeedError::Parse("empty fear and greed answer".into()))?;
-            events.send(MarketEvent::FearGreed(index)).await?;
+            let event = MarketEvent::FearGreed(index);
+            if let Some(keep) = &on_refresh {
+                keep(&event);
+            }
+            events.send(event).await?;
             Ok::<_, FeedError>(())
         }
         .await;
@@ -60,7 +59,7 @@ pub async fn run(url: String, events: mpsc::Sender<MarketEvent>) {
             Err(FeedError::Closed) => return,
             Err(err) => {
                 tracing::warn!(err = %ErrorChain(&err), "fear and greed refresh failed");
-                backoff.wait().await;
+                wait_after(&err, &mut backoff).await;
             }
         }
     }

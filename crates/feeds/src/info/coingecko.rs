@@ -10,7 +10,7 @@ use screeners_core::{CoinInfo, GlobalNumbers, MarketEvent};
 use serde::Deserialize;
 use tokio::sync::mpsc;
 
-use super::backoff;
+use super::{OnRefresh, backoff, check_rate, wait_after};
 use crate::{ErrorChain, FeedError, http_client};
 
 #[derive(Debug, Clone)]
@@ -61,8 +61,13 @@ struct GlobalData {
     market_cap_percentage: HashMap<String, f64>,
 }
 
-/// Refreshes until the engine goes away.
-pub async fn run(cfg: CoinGeckoConfig, events: mpsc::Sender<MarketEvent>) {
+/// Refreshes until the engine goes away. `on_refresh` sees each good batch
+/// of numbers, to keep them across restarts.
+pub async fn run(
+    cfg: CoinGeckoConfig,
+    events: mpsc::Sender<MarketEvent>,
+    on_refresh: Option<OnRefresh>,
+) {
     let http = match http_client() {
         Ok(http) => http,
         Err(err) => {
@@ -72,7 +77,7 @@ pub async fn run(cfg: CoinGeckoConfig, events: mpsc::Sender<MarketEvent>) {
     };
     let mut backoff = backoff();
     loop {
-        match refresh(&http, &cfg, &events).await {
+        match refresh(&http, &cfg, &events, on_refresh.as_ref()).await {
             Ok(coins) => {
                 tracing::info!(coins, "coingecko numbers refreshed");
                 backoff.reset();
@@ -81,7 +86,7 @@ pub async fn run(cfg: CoinGeckoConfig, events: mpsc::Sender<MarketEvent>) {
             Err(FeedError::Closed) => return,
             Err(err) => {
                 tracing::warn!(err = %ErrorChain(&err), "coingecko refresh failed, keeping the last numbers");
-                backoff.wait().await;
+                wait_after(&err, &mut backoff).await;
             }
         }
     }
@@ -91,7 +96,14 @@ async fn refresh(
     http: &reqwest::Client,
     cfg: &CoinGeckoConfig,
     events: &mpsc::Sender<MarketEvent>,
+    on_refresh: Option<&OnRefresh>,
 ) -> Result<usize, FeedError> {
+    let send = async |event: MarketEvent| {
+        if let Some(keep) = on_refresh {
+            keep(&event);
+        }
+        events.send(event).await.map_err(|_| FeedError::Closed)
+    };
     let mut markets = Vec::new();
     for page in 1..=cfg.pages {
         let rows: Vec<Market> = get(
@@ -111,10 +123,10 @@ async fn refresh(
     }
     let coins = biggest_by_symbol(markets);
     let count = coins.len();
-    events.send(MarketEvent::Coins(coins)).await?;
+    send(MarketEvent::Coins(coins)).await?;
     let global: Global = get(http, cfg, "/global", &[]).await?;
     if let Some(numbers) = global_numbers(&global.data) {
-        events.send(MarketEvent::Global(numbers)).await?;
+        send(MarketEvent::Global(numbers)).await?;
     }
     Ok(count)
 }
@@ -129,7 +141,7 @@ async fn get<T: serde::de::DeserializeOwned>(
     if let Some(key) = &cfg.api_key {
         req = req.header("x-cg-demo-api-key", key);
     }
-    Ok(req.send().await?.error_for_status()?.json().await?)
+    Ok(check_rate(req.send().await?)?.json().await?)
 }
 
 /// One coin per upper-case symbol: when several share a symbol, the biggest

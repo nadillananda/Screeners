@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Approved to build on 2026-12-27; in progress (phases 1 and 2 done, phase 3 under way) |
+| Status | Approved to build on 2026-12-27; in progress (phases 1 to 3 done) |
 | Owner | @nadillananda |
 | Written | 2026-12-27, from the QA pass of the same day |
 | Builds on | [PRD.md](PRD.md), the main product requirements |
@@ -75,8 +75,8 @@ Defaults picked for this release. Each is easy to change; say so in review.
 | C1 | Market cap and rank | P0 | 3 | Done |
 | C2 | Price change over 1h, 4h, 7d and 30d | P0 | 2 | Done |
 | C3 | Global numbers: market cap, dominance, Fear & Greed | P1 | 3 | Done |
-| C4 | RSI heatmap | P1 | 3 | Planned |
-| C5 | Market heatmap | P1 | 3 | Planned |
+| C4 | RSI heatmap | P1 | 3 | Done |
+| C5 | Market heatmap | P1 | 3 | Done |
 | C6 | Markets for this coin | P1 | 4 | Planned |
 | C7 | Order book | P1 | 4 | Planned |
 | C8 | Large trades | P1 | 4 | Planned |
@@ -313,6 +313,17 @@ which report taker buy volume.
 **C11. CSV export (P2).** "Download CSV" saves the loaded rows with the
 columns on screen.
 
+Found while building phase 3:
+
+- At startup the 15m, 4h and 1d history loads queued ahead of the 1h and
+  1-minute ones, so the main columns stayed empty for about 40 seconds
+  after a restart. They now wait until every pair's main history is in:
+  RSI 1h and the 1-hour change are back about 3 seconds after a restart.
+- CoinGecko refused calls (HTTP 429) after several restarts in a row, and
+  market cap stayed empty until it allowed them again. A 429 now waits at
+  least a minute (or what `Retry-After` says), and the last good numbers
+  are kept in the database, so a restart shows them at once.
+
 ## D. Performance and monitoring
 
 **D1. Prometheus metrics (P1, main PRD section 8).** `/metrics` on its own
@@ -372,7 +383,7 @@ supported region, the Futures page labels their data "not checked live".
 |---|---|---|
 | 1. Fixes | A1 to A22 | #22 |
 | 2. Screener columns | B2, C2, C10, D3, B5 | #23 |
-| 3. Coins and the market | C1, C3, C4, C5, B3, C11, B1 | #24 (C1, C3, B3, C11, B1) |
+| 3. Coins and the market | C1, C3, C4, C5, B3, C11, B1 | #24 |
 | 4. Chart panels | C6, C7, C8 | |
 | 5. Futures | C9 | |
 | 6. Alerts and operations | B4, D1, D2, D4 | |

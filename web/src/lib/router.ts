@@ -1,14 +1,20 @@
 /**
- * Minimal URL state: `?chart=<pair>&tf=<interval>` opens a chart and
- * `?s=<slug>` loads a shared screen. Back and forward work as expected.
+ * Minimal URL state: `?chart=<pair>&tf=<interval>` opens a chart,
+ * `?view=heatmap` or `?view=rsi` opens a market page and `?s=<slug>` loads a
+ * shared screen. Back and forward work as expected.
  */
 import { useSyncExternalStore } from 'react'
 import type { Interval } from './protocol/Interval'
+
+/** Market pages besides the screener. */
+export type View = 'heatmap' | 'rsi'
+const VIEWS: readonly string[] = ['heatmap', 'rsi']
 
 export interface Route {
   chart: string | null
   tf: Interval | null
   shared: string | null
+  view: View | null
 }
 
 const INTERVALS = new Set(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w'])
@@ -17,10 +23,12 @@ const EVENT = 'screeners:navigate'
 function read(): Route {
   const p = new URLSearchParams(window.location.search)
   const tf = p.get('tf')
+  const view = p.get('view')
   return {
     chart: p.get('chart'),
     tf: tf && INTERVALS.has(tf) ? (tf as Interval) : null,
     shared: p.get('s'),
+    view: view && VIEWS.includes(view) ? (view as View) : null,
   }
 }
 
@@ -53,6 +61,7 @@ export function hrefFor(route: Partial<Route>): string {
   if (route.chart) p.set('chart', route.chart)
   if (route.chart && route.tf) p.set('tf', route.tf)
   if (route.shared) p.set('s', route.shared)
+  if (route.view && !route.chart) p.set('view', route.view)
   const q = p.toString()
   return q ? `?${q}` : window.location.pathname
 }
