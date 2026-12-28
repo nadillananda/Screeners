@@ -123,6 +123,11 @@ impl SpotApi for Okx {
     fn kline_protocol(&self) -> Arc<dyn StreamProtocol> {
         Arc::new(OkxKlines { ws_url: self.ws_url.clone() })
     }
+
+    /// Candles allow 40 calls per 2 seconds and older history 20: 5 a second is half of the lower one.
+    fn rest_gap(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(200)
+    }
 }
 
 /// `candle<bar>` channels on the business endpoint.

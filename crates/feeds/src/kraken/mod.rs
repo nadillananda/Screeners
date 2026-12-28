@@ -172,6 +172,11 @@ impl SpotApi for Kraken {
         Arc::new(KrakenOhlc { ws_url: self.ws_url.clone() })
     }
 
+    /// Public calls drain a small counter about once a second.
+    fn rest_gap(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(1000)
+    }
+
     async fn stream_tickers(
         self: Arc<Self>,
         ids: Arc<HashMap<String, String>>,

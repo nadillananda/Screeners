@@ -52,7 +52,7 @@ mod tests {
     use super::*;
 
     fn bar(high: f64, low: f64, close: f64) -> Candle {
-        Candle { open_time: 0, open: close, high, low, close, volume: 0.0 }
+        Candle { open_time: 0, open: close, high, low, close, volume: 0.0, taker_buy_volume: None }
     }
 
     #[test]

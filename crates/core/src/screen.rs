@@ -15,6 +15,8 @@ pub const MAX_QUOTES: usize = 10;
 pub const MAX_IDS: usize = 300;
 pub const MAX_ID_LEN: usize = 64;
 pub const MAX_SEARCH_LEN: usize = 24;
+/// More than there are fields, so a client can always ask for all of them.
+pub const MAX_COLUMNS: usize = 64;
 
 /// One line in the screener table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -34,6 +36,28 @@ pub struct Row {
     pub ema50_dist_pct: Option<f64>,
     pub atr14_pct: Option<f64>,
     pub rel_volume: Option<f64>,
+    /// Price change over the last hour, from 1-minute bars.
+    pub change_1h_pct: Option<f64>,
+    /// Price change over the last 4 hours, from 15-minute bars.
+    pub change_4h_pct: Option<f64>,
+    /// Price change over the last 7 days, from 1-hour bars.
+    pub change_7d_pct: Option<f64>,
+    /// Price change over the last 30 days, from daily bars.
+    pub change_30d_pct: Option<f64>,
+    /// RSI 14 on 15-minute bars.
+    pub rsi14_15m: Option<f64>,
+    /// RSI 14 on 4-hour bars.
+    pub rsi14_4h: Option<f64>,
+    /// RSI 14 on daily bars.
+    pub rsi14_1d: Option<f64>,
+    /// Distance from the 50-day EMA, percent.
+    pub ema50_1d_dist_pct: Option<f64>,
+    /// Distance from the 200-day EMA, percent.
+    pub ema200_1d_dist_pct: Option<f64>,
+    /// Share of the last hour's volume where the buyer took the ask, percent.
+    pub buy_share_1h: Option<f64>,
+    /// Share of the last 24 hours' volume where the buyer took the ask, percent.
+    pub buy_share_24h: Option<f64>,
     /// True while this row's exchange feed is disconnected. The values are
     /// the last ones received before the drop.
     pub stale: bool,
@@ -53,6 +77,17 @@ impl Row {
             Field::Ema50DistPct => self.ema50_dist_pct,
             Field::Atr14Pct => self.atr14_pct,
             Field::RelVolume => self.rel_volume,
+            Field::Change1hPct => self.change_1h_pct,
+            Field::Change4hPct => self.change_4h_pct,
+            Field::Change7dPct => self.change_7d_pct,
+            Field::Change30dPct => self.change_30d_pct,
+            Field::Rsi14M15 => self.rsi14_15m,
+            Field::Rsi14H4 => self.rsi14_4h,
+            Field::Rsi14D1 => self.rsi14_1d,
+            Field::Ema50D1DistPct => self.ema50_1d_dist_pct,
+            Field::Ema200D1DistPct => self.ema200_1d_dist_pct,
+            Field::BuyShare1h => self.buy_share_1h,
+            Field::BuyShare24h => self.buy_share_24h,
         }
     }
 }
@@ -72,6 +107,35 @@ pub enum Field {
     Ema50DistPct,
     Atr14Pct,
     RelVolume,
+    #[serde(rename = "change_1h_pct")]
+    Change1hPct,
+    #[serde(rename = "change_4h_pct")]
+    Change4hPct,
+    #[serde(rename = "change_7d_pct")]
+    Change7dPct,
+    #[serde(rename = "change_30d_pct")]
+    Change30dPct,
+    #[serde(rename = "rsi14_15m")]
+    Rsi14M15,
+    #[serde(rename = "rsi14_4h")]
+    Rsi14H4,
+    #[serde(rename = "rsi14_1d")]
+    Rsi14D1,
+    #[serde(rename = "ema50_1d_dist_pct")]
+    Ema50D1DistPct,
+    #[serde(rename = "ema200_1d_dist_pct")]
+    Ema200D1DistPct,
+    #[serde(rename = "buy_share_1h")]
+    BuyShare1h,
+    #[serde(rename = "buy_share_24h")]
+    BuyShare24h,
+}
+
+impl Field {
+    /// This field's bit in a [`crate::FieldSet`].
+    pub fn bit(self) -> u64 {
+        1 << (self as u32)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
@@ -160,6 +224,11 @@ pub struct Screen {
     /// token (see [`STABLE_BASES`]).
     #[serde(default)]
     pub hide_stables: bool,
+    /// Optional fields to send with each row, usually the columns on screen.
+    /// Empty sends all of them. Identity, price, 24h change and 24h volume
+    /// always go out.
+    #[serde(default)]
+    pub columns: Vec<Field>,
 }
 
 impl Default for Screen {
@@ -174,6 +243,7 @@ impl Default for Screen {
             sort: Sort { field: Field::QuoteVolume24h, dir: SortDir::Desc },
             limit: 100,
             hide_stables: false,
+            columns: Vec::new(),
         }
     }
 }
@@ -210,6 +280,8 @@ pub enum ScreenError {
     TooManyIds,
     #[error("search text can be at most {MAX_SEARCH_LEN} characters")]
     SearchTooLong,
+    #[error("a screen can list at most {MAX_COLUMNS} columns")]
+    TooManyColumns,
 }
 
 impl Screen {
@@ -231,6 +303,9 @@ impl Screen {
         }
         if self.search.as_ref().is_some_and(|s| s.chars().count() > MAX_SEARCH_LEN) {
             return Err(ScreenError::SearchTooLong);
+        }
+        if self.columns.len() > MAX_COLUMNS {
+            return Err(ScreenError::TooManyColumns);
         }
         Ok(())
     }
@@ -427,6 +502,17 @@ mod tests {
             ema50_dist_pct: None,
             atr14_pct: None,
             rel_volume: None,
+            change_1h_pct: None,
+            change_4h_pct: None,
+            change_7d_pct: None,
+            change_30d_pct: None,
+            rsi14_15m: None,
+            rsi14_4h: None,
+            rsi14_1d: None,
+            ema50_1d_dist_pct: None,
+            ema200_1d_dist_pct: None,
+            buy_share_1h: None,
+            buy_share_24h: None,
             stale: false,
             updated_at: 0,
         }

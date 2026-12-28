@@ -62,6 +62,11 @@ impl SpotApi for Binance {
         Arc::new(klines::BinanceKlines { ws_url: self.ws_url.clone() })
     }
 
+    /// Weight 2 per klines call against 6,000 a minute: 40 ms keeps us under half.
+    fn rest_gap(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(40)
+    }
+
     async fn stream_tickers(
         self: Arc<Self>,
         ids: Arc<HashMap<String, String>>,

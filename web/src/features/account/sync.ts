@@ -7,7 +7,7 @@
 import { userData } from '../../lib/api'
 import { ALL_COLUMN_IDS } from '../screener/columnMeta'
 import { isDefaultLayout, normalizeLayout } from '../screener/layout'
-import { MAX_WATCHLIST, useScreenerStore } from '../screener/store'
+import { DEFAULT_LAYOUT, MAX_WATCHLIST, useScreenerStore } from '../screener/store'
 import { makeSaver } from './saver'
 import { useAccountStore } from './store'
 
@@ -35,7 +35,9 @@ async function begin(isCurrent: () => boolean): Promise<() => void> {
   if (!Array.isArray(list) || !same(merged, list)) await userData.put(WATCHLIST, merged)
 
   if (columns != null) screener.setLayout(normalizeLayout(columns, ALL_COLUMN_IDS))
-  else if (!isDefaultLayout(screener.layout)) await userData.put(COLUMNS, screener.layout)
+  else if (!isDefaultLayout(screener.layout, DEFAULT_LAYOUT)) {
+    await userData.put(COLUMNS, screener.layout)
+  }
 
   const watchlist = makeSaver(WATCHLIST)
   const layout = makeSaver(COLUMNS)

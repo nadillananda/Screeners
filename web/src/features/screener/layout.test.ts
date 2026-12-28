@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   EMPTY_LAYOUT,
   gridTracks,
+  isDefaultLayout,
   MAX_WIDTH,
   MIN_WIDTH,
   minTableWidth,
@@ -10,6 +11,7 @@ import {
   orderedIds,
   resizeColumn,
   toggleHidden,
+  withAddedHidden,
 } from './layout'
 
 const ALL = ['watch', 'symbol', 'price', 'change', 'volume', 'rsi']
@@ -79,5 +81,26 @@ describe('column ids', () => {
     expect(ALL_COLUMN_IDS.slice(0, 2)).toEqual(['watch', 'symbol'])
     expect(OPTIONAL_COLUMNS).not.toContain('symbol')
     expect(OPTIONAL_COLUMNS).toEqual(ALL_COLUMN_IDS.slice(2))
+  })
+})
+
+describe('columns added hidden', () => {
+  const added = [{ v: 2, ids: ['rsi'] }]
+
+  it('hides them once in layouts saved before they existed', () => {
+    const old = withAddedHidden({ ...EMPTY_LAYOUT, hidden: ['volume'] }, added, 2)
+    expect(old.hidden).toEqual(['volume', 'rsi'])
+    expect(old.v).toBe(2)
+  })
+
+  it('leaves a current layout alone, so a column turned on stays on', () => {
+    const current = { ...EMPTY_LAYOUT, hidden: [], v: 2 }
+    expect(withAddedHidden(current, added, 2)).toBe(current)
+  })
+
+  it('compares with the defaults to tell a custom layout', () => {
+    const defaults = withAddedHidden(EMPTY_LAYOUT, added, 2)
+    expect(isDefaultLayout(defaults, defaults)).toBe(true)
+    expect(isDefaultLayout({ ...defaults, hidden: [] }, defaults)).toBe(false)
   })
 })

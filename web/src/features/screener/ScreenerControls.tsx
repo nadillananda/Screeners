@@ -9,10 +9,16 @@ import type { Field } from '../../lib/protocol/Field'
 import { useAccountStore } from '../account/store'
 import { CreateAlertDialog } from '../alerts/CreateAlertDialog'
 import styles from './Controls.module.css'
-import { ALL_COLUMN_IDS, COLUMN_HELP, OPTIONAL_COLUMNS } from './columnMeta'
+import {
+  ALL_COLUMN_IDS,
+  COLUMN_GROUPS,
+  COLUMN_HELP,
+  groupColumns,
+  OPTIONAL_COLUMNS,
+} from './columnMeta'
 import { describeCondition, FIELDS, MAX_CONDITIONS, makeRule, OPS, type Op } from './fields'
 import { isDefaultLayout, orderedIds } from './layout'
-import { useScreenerStore } from './store'
+import { DEFAULT_LAYOUT, useScreenerStore } from './store'
 
 const TABS: readonly { label: string; quotes: string[]; title: string }[] = [
   { label: 'All', quotes: [], title: 'Every tracked pair' },
@@ -56,7 +62,11 @@ export function ScreenerControls({
     const name = screenName()
     const { layout } = useScreenerStore.getState()
     try {
-      const saved = await saveScreen(name, base, isDefaultLayout(layout) ? undefined : layout)
+      const saved = await saveScreen(
+        name,
+        base,
+        isDefaultLayout(layout, DEFAULT_LAYOUT) ? undefined : layout,
+      )
       const url = `${window.location.origin}${window.location.pathname}?s=${saved.slug}`
       await navigator.clipboard?.writeText(url)
       onToast('Link copied. Anyone with it sees this screen.')
@@ -318,6 +328,7 @@ function ColumnsMenu() {
   const toggleColumn = useScreenerStore((s) => s.toggleColumn)
   const moveColumn = useScreenerStore((s) => s.moveColumn)
   const resetColumns = useScreenerStore((s) => s.resetColumns)
+  const setColumnsHidden = useScreenerStore((s) => s.setColumnsHidden)
   const ids = orderedIds(ALL_COLUMN_IDS, layout).filter((id) => OPTIONAL_COLUMNS.includes(id))
 
   // Moving re-orders the list, which can drop focus; put it back.
@@ -341,6 +352,36 @@ function ColumnsMenu() {
     >
       {(close) => (
         <>
+          <p className={styles.menuHeading}>Groups</p>
+          {COLUMN_GROUPS.map((group) => {
+            const groupIds = groupColumns(group)
+            const shown = groupIds.filter((id) => !layout.hidden.includes(id)).length
+            const state = shown === 0 ? false : shown === groupIds.length ? true : 'mixed'
+            return (
+              <button
+                key={group}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={state}
+                className={ui.menuItem}
+                title={
+                  state === true
+                    ? `Hide every ${group.toLowerCase()} column`
+                    : `Show every ${group.toLowerCase()} column`
+                }
+                onClick={() => setColumnsHidden(groupIds, state === true)}
+              >
+                <span className={styles.check} aria-hidden="true">
+                  {state === true ? '✓' : state === 'mixed' ? '–' : ''}
+                </span>
+                {group}
+                <span className={styles.groupCount}>
+                  {shown}/{groupIds.length}
+                </span>
+              </button>
+            )
+          })}
+          <p className={styles.menuHeading}>Columns</p>
           <p className={styles.menuNote}>
             Drag a header to move it, or its edge to resize. Alt + arrow keys move the focused
             column.
@@ -370,6 +411,7 @@ function ColumnsMenu() {
                     {shown ? '✓' : ''}
                   </span>
                   {label}
+                  {meta?.group && <span className={styles.groupTag}>{meta.group}</span>}
                 </button>
                 <button
                   type="button"
@@ -398,7 +440,7 @@ function ColumnsMenu() {
             type="button"
             role="menuitem"
             className={`${ui.menuItem} ${styles.menuReset}`}
-            disabled={isDefaultLayout(layout)}
+            disabled={isDefaultLayout(layout, DEFAULT_LAYOUT)}
             onClick={() => {
               resetColumns()
               close()

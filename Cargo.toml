@@ -39,7 +39,7 @@ tower = "0.5"
 tower-http = { version = "0.7", features = ["cors", "trace", "timeout", "limit", "set-header", "compression-gzip", "compression-br"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-ts-rs = "12"
+ts-rs = { version = "12", features = ["no-serde-warnings"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 # `danger-credential-internals` only exposes Passkey -> Credential, which the
 # recommended discoverable sign-in call (finish_discoverable_authentication_v2) needs.

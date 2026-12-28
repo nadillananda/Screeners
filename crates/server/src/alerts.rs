@@ -298,6 +298,17 @@ mod tests {
             ema50_dist_pct: None,
             atr14_pct: None,
             rel_volume: None,
+            change_1h_pct: None,
+            change_4h_pct: None,
+            change_7d_pct: None,
+            change_30d_pct: None,
+            rsi14_15m: None,
+            rsi14_4h: None,
+            rsi14_1d: None,
+            ema50_1d_dist_pct: None,
+            ema200_1d_dist_pct: None,
+            buy_share_1h: None,
+            buy_share_24h: None,
             stale: false,
             updated_at: 0,
         }
@@ -333,7 +344,7 @@ mod tests {
     }
 
     fn snap(rows: Vec<Row>) -> Snapshot {
-        Snapshot { seq: 1, rows, ..Snapshot::default() }
+        Snapshot { seq: 1, rows: Arc::new(rows.into()), ..Snapshot::default() }
     }
 
     #[test]

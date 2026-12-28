@@ -6,8 +6,12 @@
 //!    volume,
 //! 3. follows a live candle stream for each top pair through a
 //!    [`KlineHub`], loading history first so live bars never arrive before
-//!    the bars they build on,
-//! 4. keeps tickers fresh, by polling unless the exchange has a stream.
+//!    the bars they build on, on the table timeframe and on 1 minute,
+//! 4. loads more timeframes over REST and refreshes each one after its bar
+//!    closes, so they cost no extra streams,
+//! 5. keeps tickers fresh, by polling unless the exchange has a stream.
+//!
+//! REST calls to one exchange are spaced out by [`SpotApi::rest_gap`].
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -15,7 +19,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use screeners_core::{Candle, Exchange, Interval, MarketEvent, Pair, Ticker};
-use tokio::sync::{Semaphore, broadcast::error::RecvError, mpsc};
+use tokio::sync::{Mutex, Semaphore, broadcast::error::RecvError, mpsc};
+use tokio::time::Instant;
 
 use crate::hub::{HubEvent, KlineHub, StreamProtocol};
 use crate::{Backoff, ErrorChain, FeedError, now_ms};
@@ -37,8 +42,12 @@ pub struct SpotConfig {
     pub interval: Interval,
     /// Closed candles to load per pair on connect.
     pub backfill: u16,
-    /// Also follow this timeframe for storage (no history load).
-    pub store_interval: Option<Interval>,
+    /// Also follow 1-minute bars, loading this many first. They give the
+    /// 1-hour change and buy share, and go to storage when it is on.
+    pub minute_backfill: Option<u16>,
+    /// More timeframes, loaded over REST (timeframe, bars) and refreshed
+    /// after each bar closes. The table's RSI on 15m, 4h and 1d use these.
+    pub polled: Vec<(Interval, u16)>,
 }
 
 impl Default for SpotConfig {
@@ -48,7 +57,8 @@ impl Default for SpotConfig {
             top_n: 200,
             interval: Interval::H1,
             backfill: 200,
-            store_interval: Some(Interval::M1),
+            minute_backfill: Some(61),
+            polled: vec![(Interval::M15, 200), (Interval::H4, 200), (Interval::D1, 365)],
         }
     }
 }
@@ -75,6 +85,12 @@ pub trait SpotApi: Send + Sync + Sized + 'static {
 
     /// How to follow live candles on this exchange.
     fn kline_protocol(&self) -> Arc<dyn StreamProtocol>;
+
+    /// Least time between two REST calls, to stay under half of the
+    /// exchange's published limit.
+    fn rest_gap(&self) -> Duration {
+        Duration::from_millis(50)
+    }
 
     /// Sends ticker updates until `events` closes. The default polls
     /// [`SpotApi::tickers`]; exchanges with a ticker stream override it.
@@ -106,11 +122,13 @@ pub async fn run<A: SpotApi>(api: Arc<A>, cfg: SpotConfig, events: mpsc::Sender<
 
     let hub = KlineHub::spawn(api.kline_protocol(), top.len() * 2 + 8);
     let permits = Arc::new(Semaphore::new(BACKFILL_CONCURRENCY));
+    let pacer = Arc::new(Pacer::new(api.rest_gap()));
     for (native, pair_id) in &top {
         let follow_one = |interval, backfill| Follow {
             api: Arc::clone(&api),
             hub: hub.clone(),
             permits: Arc::clone(&permits),
+            pacer: Arc::clone(&pacer),
             native: native.clone(),
             pair_id: pair_id.clone(),
             interval,
@@ -118,8 +136,21 @@ pub async fn run<A: SpotApi>(api: Arc<A>, cfg: SpotConfig, events: mpsc::Sender<
             events: events.clone(),
         };
         tokio::spawn(follow_one(cfg.interval, Some(cfg.backfill)).run());
-        if let Some(store) = cfg.store_interval.filter(|s| *s != cfg.interval) {
-            tokio::spawn(follow_one(store, None).run());
+        if let Some(bars) = cfg.minute_backfill.filter(|_| cfg.interval != Interval::M1) {
+            tokio::spawn(follow_one(Interval::M1, Some(bars)).run());
+        }
+        for &(interval, bars) in cfg.polled.iter().filter(|(i, _)| *i != cfg.interval) {
+            let poll = Poll {
+                api: Arc::clone(&api),
+                permits: Arc::clone(&permits),
+                pacer: Arc::clone(&pacer),
+                native: native.clone(),
+                pair_id: pair_id.clone(),
+                interval,
+                bars,
+                events: events.clone(),
+            };
+            tokio::spawn(poll.run());
         }
     }
 
@@ -153,11 +184,105 @@ async fn bootstrap<A: SpotApi>(
     Ok((ids, top))
 }
 
+/// Spaces out REST calls to one exchange.
+struct Pacer {
+    gap: Duration,
+    next: Mutex<Instant>,
+}
+
+impl Pacer {
+    fn new(gap: Duration) -> Self {
+        Self { gap, next: Mutex::new(Instant::now()) }
+    }
+
+    /// Waits for this caller's turn.
+    async fn wait(&self) {
+        let mut next = self.next.lock().await;
+        let now = Instant::now();
+        if *next > now {
+            tokio::time::sleep_until(*next).await;
+        }
+        *next = (*next).max(now) + self.gap;
+    }
+}
+
+/// Keeps one pair's bars on one timeframe current without a stream: loads
+/// history, then fetches the newest bars just after each one closes.
+struct Poll<A> {
+    api: Arc<A>,
+    permits: Arc<Semaphore>,
+    pacer: Arc<Pacer>,
+    native: String,
+    pair_id: String,
+    interval: Interval,
+    bars: u16,
+    events: mpsc::Sender<MarketEvent>,
+}
+
+impl<A: SpotApi> Poll<A> {
+    async fn run(self) {
+        if !self.fetch_until_done(self.bars).await {
+            return;
+        }
+        loop {
+            // Just after the open bar closes, plus a spread per pair so 200
+            // pairs do not all ask in the same second.
+            let now = now_ms();
+            let close = self.interval.bucket_start(now) + self.interval.millis();
+            let wait = u64::try_from(close - now).unwrap_or(0) + spread_ms(&self.pair_id);
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            if !self.fetch_until_done(3).await {
+                return;
+            }
+        }
+    }
+
+    /// Retries with backoff. False once the engine is gone.
+    async fn fetch_until_done(&self, limit: u16) -> bool {
+        let mut backoff = Backoff::default();
+        loop {
+            match self.fetch(limit).await {
+                Ok(()) => return true,
+                Err(FeedError::Closed) => return false,
+                Err(err) => {
+                    tracing::debug!(pair = %self.pair_id, interval = %self.interval.as_str(), err = %ErrorChain(&err), "bar refresh failed");
+                    backoff.wait().await;
+                }
+            }
+        }
+    }
+
+    /// Sends the closed bars among the newest `limit`.
+    async fn fetch(&self, limit: u16) -> Result<(), FeedError> {
+        let Ok(_permit) = self.permits.acquire().await else { return Err(FeedError::Closed) };
+        self.pacer.wait().await;
+        let candles = self.api.candles(&self.native, self.interval, limit, None).await?;
+        let (closed, _) = split_open(candles, self.interval, now_ms());
+        self.events
+            .send(MarketEvent::Backfill {
+                pair_id: self.pair_id.clone(),
+                interval: self.interval,
+                candles: closed,
+            })
+            .await?;
+        Ok(())
+    }
+}
+
+/// 2 to 32 seconds, the same every time for a pair.
+fn spread_ms(pair_id: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    pair_id.hash(&mut h);
+    2_000 + h.finish() % 30_000
+}
+
 /// Follows one pair on one timeframe.
 struct Follow<A> {
     api: Arc<A>,
     hub: KlineHub,
     permits: Arc<Semaphore>,
+    pacer: Arc<Pacer>,
     native: String,
     pair_id: String,
     interval: Interval,
@@ -209,6 +334,7 @@ impl<A: SpotApi> Follow<A> {
     async fn load_history(&self) -> Result<Option<Candle>, FeedError> {
         let Some(limit) = self.backfill else { return Ok(None) };
         let Ok(_permit) = self.permits.acquire().await else { return Ok(None) };
+        self.pacer.wait().await;
         let asked_at = now_ms();
         match self.api.candles(&self.native, self.interval, limit, None).await {
             Ok(candles) => {
@@ -349,7 +475,15 @@ mod tests {
     use super::*;
 
     fn bar(t: i64) -> Candle {
-        Candle { open_time: t, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: 1.0 }
+        Candle {
+            open_time: t,
+            open: 1.0,
+            high: 1.0,
+            low: 1.0,
+            close: 1.0,
+            volume: 1.0,
+            taker_buy_volume: None,
+        }
     }
 
     #[test]

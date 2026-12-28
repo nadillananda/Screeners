@@ -101,7 +101,8 @@ impl StreamMiniTicker {
     }
 }
 
-/// REST kline row: `[open_time, open, high, low, close, volume, close_time, ...]`.
+/// REST kline row: `[open_time, open, high, low, close, volume, close_time,
+/// quote_volume, trades, taker_buy_base_volume, taker_buy_quote_volume, _]`.
 pub(super) type RestKline = (
     i64,
     String,
@@ -112,7 +113,7 @@ pub(super) type RestKline = (
     i64,
     IgnoredAny,
     IgnoredAny,
-    IgnoredAny,
+    String,
     IgnoredAny,
     IgnoredAny,
 );
@@ -125,6 +126,7 @@ pub(super) fn rest_kline_to_candle(k: &RestKline) -> Result<Candle, FeedError> {
         low: parse_num(&k.3)?,
         close: parse_num(&k.4)?,
         volume: parse_num(&k.5)?,
+        taker_buy_volume: parse_num(&k.9).ok(),
     })
 }
 
@@ -142,6 +144,9 @@ pub(super) struct StreamKline {
     pub l: String,
     pub c: String,
     pub v: String,
+    /// Taker buy base volume.
+    #[serde(rename = "V", default)]
+    pub taker_buy: Option<String>,
     /// Interval, e.g. `1h`. Part of the stream name.
     pub i: String,
     /// True when this is the final update for the bar.
@@ -157,6 +162,7 @@ impl StreamKline {
             low: parse_num(&self.l)?,
             close: parse_num(&self.c)?,
             volume: parse_num(&self.v)?,
+            taker_buy_volume: self.taker_buy.as_deref().and_then(|v| parse_num(v).ok()),
         })
     }
 }

@@ -10,6 +10,50 @@ export type Row = { id: string, exchange: Exchange, base: string, quote: string,
  */
 price_decimals: number | null, change_24h_pct: number, quote_volume_24h: number, rsi14: number | null, ema20_dist_pct: number | null, ema50_dist_pct: number | null, atr14_pct: number | null, rel_volume: number | null, 
 /**
+ * Price change over the last hour, from 1-minute bars.
+ */
+change_1h_pct: number | null, 
+/**
+ * Price change over the last 4 hours, from 15-minute bars.
+ */
+change_4h_pct: number | null, 
+/**
+ * Price change over the last 7 days, from 1-hour bars.
+ */
+change_7d_pct: number | null, 
+/**
+ * Price change over the last 30 days, from daily bars.
+ */
+change_30d_pct: number | null, 
+/**
+ * RSI 14 on 15-minute bars.
+ */
+rsi14_15m: number | null, 
+/**
+ * RSI 14 on 4-hour bars.
+ */
+rsi14_4h: number | null, 
+/**
+ * RSI 14 on daily bars.
+ */
+rsi14_1d: number | null, 
+/**
+ * Distance from the 50-day EMA, percent.
+ */
+ema50_1d_dist_pct: number | null, 
+/**
+ * Distance from the 200-day EMA, percent.
+ */
+ema200_1d_dist_pct: number | null, 
+/**
+ * Share of the last hour's volume where the buyer took the ask, percent.
+ */
+buy_share_1h: number | null, 
+/**
+ * Share of the last 24 hours' volume where the buyer took the ask, percent.
+ */
+buy_share_24h: number | null, 
+/**
  * True while this row's exchange feed is disconnected. The values are
  * the last ones received before the drop.
  */

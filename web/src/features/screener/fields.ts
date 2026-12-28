@@ -12,13 +12,24 @@ export interface FieldInfo {
 /** Every filterable field, in the order the UI lists them. */
 export const FIELDS: readonly FieldInfo[] = [
   { field: 'price', label: 'Price' },
+  { field: 'change_1h_pct', label: 'Change 1h %' },
+  { field: 'change_4h_pct', label: 'Change 4h %' },
   { field: 'change_24h_pct', label: 'Change 24h %' },
+  { field: 'change_7d_pct', label: 'Change 7d %' },
+  { field: 'change_30d_pct', label: 'Change 30d %' },
   { field: 'quote_volume_24h', label: 'Volume 24h' },
-  { field: 'rsi14', label: 'RSI 14' },
+  { field: 'rel_volume', label: 'Relative volume' },
+  { field: 'buy_share_1h', label: 'Buy share 1h %' },
+  { field: 'buy_share_24h', label: 'Buy share 24h %' },
+  { field: 'rsi14_15m', label: 'RSI 15m' },
+  { field: 'rsi14', label: 'RSI 1h' },
+  { field: 'rsi14_4h', label: 'RSI 4h' },
+  { field: 'rsi14_1d', label: 'RSI 1d' },
   { field: 'ema20_dist_pct', label: 'EMA 20 distance %' },
   { field: 'ema50_dist_pct', label: 'EMA 50 distance %' },
+  { field: 'ema50_1d_dist_pct', label: 'EMA 50d distance %' },
+  { field: 'ema200_1d_dist_pct', label: 'EMA 200d distance %' },
   { field: 'atr14_pct', label: 'ATR 14 %' },
-  { field: 'rel_volume', label: 'Relative volume' },
 ]
 
 const FIELD_SET = new Set<string>(FIELDS.map((f) => f.field))
@@ -72,6 +83,7 @@ export const DEFAULT_SCREEN: Screen = {
   sort: { field: 'change_24h_pct', dir: 'desc' },
   limit: 100,
   hide_stables: true,
+  columns: [],
 }
 
 /** Rows per "Show more" step, and the most one screen can show. */

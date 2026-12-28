@@ -206,6 +206,7 @@ export function ChartPage({ pairId, tf }: Props) {
       sort: { field: 'price', dir: 'desc' },
       limit: 10,
       hide_stables: false,
+      columns: [],
     }
     try {
       await useAlertsStore.getState().create({ name, screen, onEnter: true, onLeave: false })

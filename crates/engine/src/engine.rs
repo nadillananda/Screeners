@@ -14,8 +14,8 @@ use crate::state::PairState;
 pub struct EngineConfig {
     /// How often to publish a snapshot when something changed.
     pub publish_every: Duration,
-    /// Timeframe the table indicators use. Candles on other timeframes are
-    /// not folded into indicators.
+    /// Timeframe the main table indicators use. 1m, 15m, 4h and 1d candles
+    /// feed the other columns.
     pub interval: Interval,
     /// Closed candles on this timeframe go to the candle sink, if one is set.
     pub store_interval: Interval,
@@ -39,12 +39,46 @@ const FIRST_ROWS_WAIT: Duration = Duration::from_secs(30);
 /// A closed candle on its way to storage: pair id and candle.
 pub type StoredCandle = (String, Candle);
 
+/// Rows of one snapshot, with each row's position by id.
+#[derive(Debug, Default)]
+pub struct Rows {
+    pub list: Vec<Row>,
+    pub index: HashMap<String, usize>,
+}
+
+impl Rows {
+    pub fn new(list: Vec<Row>) -> Self {
+        let index = list.iter().enumerate().map(|(i, r)| (r.id.clone(), i)).collect();
+        Self { list, index }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Row> {
+        self.index.get(id).and_then(|&i| self.list.get(i))
+    }
+}
+
+impl std::ops::Deref for Rows {
+    type Target = [Row];
+    fn deref(&self) -> &[Row] {
+        &self.list
+    }
+}
+
+impl From<Vec<Row>> for Rows {
+    fn from(list: Vec<Row>) -> Self {
+        Self::new(list)
+    }
+}
+
 /// Immutable view of every pair at one point in time.
 #[derive(Debug, Default)]
 pub struct Snapshot {
     /// Increases by one with every published snapshot.
     pub seq: u64,
-    pub rows: Vec<Row>,
+    pub rows: Arc<Rows>,
+    /// The rows of snapshot `seq - 1`. A client that saw that one gets only
+    /// what changed since; shared, so no client keeps its own copy.
+    pub prev: Option<Arc<Rows>>,
     /// Exchanges whose feed is currently connected.
     pub connected: Vec<Exchange>,
     /// Every listed pair by id, including ones without a ticker yet. Shared
@@ -61,6 +95,7 @@ pub struct Engine {
     seq: u64,
     dirty: bool,
     started: Instant,
+    last_rows: Option<Arc<Rows>>,
     tx: watch::Sender<Arc<Snapshot>>,
     sink: Option<mpsc::Sender<StoredCandle>>,
 }
@@ -76,6 +111,7 @@ impl Engine {
             seq: 0,
             dirty: false,
             started: Instant::now(),
+            last_rows: None,
             tx,
             sink: None,
         };
@@ -114,7 +150,8 @@ impl Engine {
                 let mut directory = (*self.directory).clone();
                 for pair in pairs {
                     directory.insert(pair.id(), pair.clone());
-                    self.pairs.entry(pair.id()).or_insert_with(|| PairState::new(pair));
+                    let main = self.cfg.interval;
+                    self.pairs.entry(pair.id()).or_insert_with(|| PairState::new(pair, main));
                 }
                 self.directory = Arc::new(directory);
             }
@@ -131,17 +168,13 @@ impl Engine {
                 {
                     tracing::debug!("candle sink full, dropping a candle");
                 }
-                if interval == self.cfg.interval
-                    && let Some(state) = self.pairs.get_mut(&pair_id)
-                {
-                    state.on_candle(candle, closed, now_millis());
+                if let Some(state) = self.pairs.get_mut(&pair_id) {
+                    state.on_candle(interval, candle, closed, now_millis());
                 }
             }
             MarketEvent::Backfill { pair_id, interval, candles } => {
-                if interval == self.cfg.interval
-                    && let Some(state) = self.pairs.get_mut(&pair_id)
-                {
-                    state.on_backfill(&candles);
+                if let Some(state) = self.pairs.get_mut(&pair_id) {
+                    state.on_backfill(interval, &candles);
                 }
             }
             MarketEvent::Status { exchange, connected } => {
@@ -159,22 +192,48 @@ impl Engine {
         if !self.dirty {
             return;
         }
-        let rows: Vec<Row> = self.pairs.values().filter_map(|p| p.row(&self.connected)).collect();
+        let now = now_millis();
+        let rows: Vec<Row> =
+            self.pairs.values().filter_map(|p| p.row(&self.connected, now)).collect();
         if self.seq == 0 && rows.is_empty() && self.started.elapsed() < FIRST_ROWS_WAIT {
             // Still dirty, so the next tick tries again.
             return;
         }
         self.dirty = false;
         self.seq += 1;
+        let mut rows = rows;
+        if let Some(prev) = &self.last_rows {
+            stamp_changes(&mut rows, prev, now);
+        }
+        let rows = Arc::new(Rows::new(rows));
+        let prev = self.last_rows.replace(Arc::clone(&rows));
         let snapshot = Snapshot {
             seq: self.seq,
             summary: summarize(&rows),
             rows,
+            prev,
             connected: self.connected.clone(),
             pairs: Arc::clone(&self.directory),
         };
         // `send_replace` never fails, even with no receivers.
         self.tx.send_replace(Arc::new(snapshot));
+    }
+}
+
+/// Values can change with no new market event: a REST refresh of a slower
+/// timeframe, a change window moving past a bar, or a candle whose time
+/// trails the exchange's ticker clock. Views send a row only when its update
+/// time moves, and then only what changed since the last snapshot, so a
+/// change they skipped would never reach the client. Moving the update time
+/// whenever a value differs from the last snapshot keeps that exact.
+fn stamp_changes(rows: &mut [Row], prev: &Rows, now: i64) {
+    for row in rows {
+        let Some(before) = prev.get(&row.id) else { continue };
+        let own = row.updated_at;
+        row.updated_at = before.updated_at;
+        let changed = row != before;
+        row.updated_at =
+            if changed && own <= before.updated_at { now.max(before.updated_at + 1) } else { own };
     }
 }
 
@@ -233,6 +292,51 @@ mod tests {
 
         drop(tx);
         handle.await.ok();
+    }
+
+    #[test]
+    fn a_value_change_without_an_event_moves_the_update_time() {
+        let row = |rsi: f64, updated_at: i64| Row {
+            id: "binance:ETH-USDT".into(),
+            exchange: Exchange::Binance,
+            base: "ETH".into(),
+            quote: "USDT".into(),
+            price: 2.0,
+            price_decimals: None,
+            change_24h_pct: 0.0,
+            quote_volume_24h: 1.0,
+            rsi14: None,
+            ema20_dist_pct: None,
+            ema50_dist_pct: None,
+            atr14_pct: None,
+            rel_volume: None,
+            change_1h_pct: None,
+            change_4h_pct: None,
+            change_7d_pct: None,
+            change_30d_pct: None,
+            rsi14_15m: Some(rsi),
+            rsi14_4h: None,
+            rsi14_1d: None,
+            ema50_1d_dist_pct: None,
+            ema200_1d_dist_pct: None,
+            buy_share_1h: None,
+            buy_share_24h: None,
+            stale: false,
+            updated_at,
+        };
+        let prev = Rows::new(vec![row(40.0, 100)]);
+        // Same values: the time stays.
+        let mut same = vec![row(40.0, 100)];
+        stamp_changes(&mut same, &prev, 5_000);
+        assert_eq!(same[0].updated_at, 100);
+        // A refresh changed RSI but no event moved the time: it moves now.
+        let mut refreshed = vec![row(45.0, 100)];
+        stamp_changes(&mut refreshed, &prev, 5_000);
+        assert_eq!(refreshed[0].updated_at, 5_000);
+        // A newer event time is kept as it is.
+        let mut ticked = vec![row(45.0, 200)];
+        stamp_changes(&mut ticked, &prev, 5_000);
+        assert_eq!(ticked[0].updated_at, 200);
     }
 
     #[tokio::test(start_paused = true)]

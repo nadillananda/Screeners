@@ -31,7 +31,7 @@ impl Product {
 /// REST candle row: `[time (s), low, high, open, close, volume]`.
 pub(super) fn candle_row(row: &[f64; 6]) -> Candle {
     let [time, low, high, open, close, volume] = *row;
-    Candle { open_time: time as i64 * 1000, open, high, low, close, volume }
+    Candle { open_time: time as i64 * 1000, open, high, low, close, volume, taker_buy_volume: None }
 }
 
 /// Feed messages we use. Subscription acks, heartbeats and `last_match`

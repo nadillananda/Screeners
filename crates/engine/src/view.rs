@@ -2,12 +2,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use screeners_core::{Row, Screen, ServerMessage};
+use screeners_core::{FieldSet, Row, RowPatch, Screen, ServerMessage};
 
 use crate::Snapshot;
 
 pub struct ScreenView {
     screen: Screen,
+    fields: FieldSet,
     /// Row id -> version the client has: `updated_at` plus the stale flag,
     /// which can flip without any value changing.
     sent: HashMap<String, (i64, bool)>,
@@ -19,7 +20,8 @@ pub struct ScreenView {
 impl ScreenView {
     /// `screen` must already be validated.
     pub fn new(screen: Screen) -> Self {
-        Self { screen, sent: HashMap::new(), order: Vec::new(), total: 0, last_seq: None }
+        let fields = FieldSet::of(&screen.columns);
+        Self { screen, fields, sent: HashMap::new(), order: Vec::new(), total: 0, last_seq: None }
     }
 
     /// Returns `None` when the client is already up to date.
@@ -29,6 +31,9 @@ impl ScreenView {
             return None;
         }
         let first = self.last_seq.is_none();
+        // Having seen the snapshot just before this one, the client holds
+        // exactly its version of each row, so a patch can carry only changes.
+        let prev = snapshot.prev.as_deref().filter(|_| self.last_seq == Some(snapshot.seq - 1));
         self.last_seq = Some(snapshot.seq);
 
         let (total, rows) = self.screen.apply(&snapshot.rows);
@@ -37,17 +42,24 @@ impl ScreenView {
 
         if first {
             self.remember(&rows, order, total);
-            return Some(ServerMessage::Snapshot {
-                seq: snapshot.seq,
-                total,
-                rows: rows.into_iter().cloned().collect(),
-            });
+            let rows = rows.iter().map(|r| RowPatch::full(r, self.fields)).collect();
+            return Some(ServerMessage::Snapshot { seq: snapshot.seq, total, rows });
         }
 
-        let upserts: Vec<Row> = rows
+        let upserts: Vec<RowPatch> = rows
             .iter()
-            .filter(|r| self.sent.get(&r.id) != Some(&(r.updated_at, r.stale)))
-            .map(|r| (*r).clone())
+            .filter_map(|r| {
+                let Some(&version) = self.sent.get(&r.id) else {
+                    return Some(RowPatch::full(r, self.fields));
+                };
+                if version == (r.updated_at, r.stale) {
+                    return None;
+                }
+                Some(match prev.and_then(|p| p.get(&r.id)) {
+                    Some(before) => RowPatch::diff(before, r, self.fields),
+                    None => RowPatch::full(r, self.fields),
+                })
+            })
             .collect();
         let current: HashSet<&str> = order.iter().map(String::as_str).collect();
         let removed: Vec<String> =
@@ -89,13 +101,29 @@ mod tests {
             ema50_dist_pct: None,
             atr14_pct: None,
             rel_volume: None,
+            change_1h_pct: None,
+            change_4h_pct: None,
+            change_7d_pct: None,
+            change_30d_pct: None,
+            rsi14_15m: None,
+            rsi14_4h: None,
+            rsi14_1d: None,
+            ema50_1d_dist_pct: None,
+            ema200_1d_dist_pct: None,
+            buy_share_1h: None,
+            buy_share_24h: None,
             stale: false,
             updated_at,
         }
     }
 
     fn snap(seq: u64, rows: Vec<Row>) -> Snapshot {
-        Snapshot { seq, rows, ..Snapshot::default() }
+        Snapshot { seq, rows: std::sync::Arc::new(rows.into()), ..Snapshot::default() }
+    }
+
+    /// Like `snap`, with the rows of the snapshot before it.
+    fn snap_after(seq: u64, rows: Vec<Row>, prev: Vec<Row>) -> Snapshot {
+        Snapshot { prev: Some(std::sync::Arc::new(prev.into())), ..snap(seq, rows) }
     }
 
     fn view() -> ScreenView {
@@ -157,6 +185,49 @@ mod tests {
         let Some(ServerMessage::Delta { upserts, .. }) = msg else {
             panic!("expected delta, got {msg:?}");
         };
-        assert!(upserts.first().is_some_and(|r| r.stale));
+        assert!(upserts.first().is_some_and(|r| r.stale == Some(true)));
+    }
+
+    #[test]
+    fn after_the_previous_snapshot_only_changes_go_out() {
+        let mut v = view();
+        let first = vec![row("a", 1.0, 1), row("b", 2.0, 1)];
+        v.render(&snap(1, first.clone()));
+        let mut moved = row("a", 1.0, 2);
+        moved.price = 1.5;
+        let msg = v.render(&snap_after(2, vec![moved, row("b", 2.0, 1)], first));
+        let Some(ServerMessage::Delta { upserts, .. }) = msg else {
+            panic!("expected delta, got {msg:?}");
+        };
+        let a = upserts.first().unwrap_or_else(|| panic!("a changed"));
+        assert_eq!((a.price, a.change_24h_pct, a.base.as_deref()), (Some(1.5), None, None));
+    }
+
+    #[test]
+    fn a_skipped_snapshot_means_full_rows() {
+        let mut v = view();
+        v.render(&snap(1, vec![row("a", 1.0, 1)]));
+        // Seq 2 never reached this client, so seq 2's rows are not what it has.
+        let msg = v.render(&snap_after(3, vec![row("a", 4.0, 3)], vec![row("a", 3.0, 2)]));
+        let Some(ServerMessage::Delta { upserts, .. }) = msg else {
+            panic!("expected delta, got {msg:?}");
+        };
+        assert_eq!(upserts.first().and_then(|r| r.base.clone()).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn rows_carry_only_the_columns_asked_for() {
+        let mut v = ScreenView::new(Screen {
+            columns: vec![Field::Rsi14],
+            sort: Sort { field: Field::Change24hPct, dir: SortDir::Desc },
+            ..Screen::default()
+        });
+        let mut a = row("a", 1.0, 1);
+        a.rsi14 = Some(40.0);
+        a.atr14_pct = Some(2.0);
+        let Some(ServerMessage::Snapshot { rows, .. }) = v.render(&snap(1, vec![a])) else {
+            panic!("expected snapshot");
+        };
+        assert_eq!((rows[0].rsi14, rows[0].atr14_pct), (Some(Some(40.0)), None));
     }
 }

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::market::{Candle, Interval};
+use crate::patch::RowPatch;
 use crate::screen::{Row, Screen};
 use crate::summary::MarketSummary;
 
@@ -50,11 +51,12 @@ pub struct CandleStream {
 #[ts(export)]
 pub enum ServerMessage {
     /// Full result for the current screen. Replaces whatever the client had.
+    /// Each row carries every field the screen asked for.
     Snapshot {
         #[ts(type = "number")]
         seq: u64,
         total: u32,
-        rows: Vec<Row>,
+        rows: Vec<RowPatch>,
     },
     /// Changes since the previous message.
     Delta {
@@ -63,8 +65,8 @@ pub enum ServerMessage {
         total: u32,
         /// Row ids in display order. Only sent when the order changed.
         order: Option<Vec<String>>,
-        /// New or changed rows.
-        upserts: Vec<Row>,
+        /// New rows in full, and changed rows with only what changed.
+        upserts: Vec<RowPatch>,
         /// Ids of rows that no longer match.
         removed: Vec<String>,
     },
@@ -84,7 +86,8 @@ pub enum ServerMessage {
     },
     /// Latest table row for the watched chart's pair, for the chart header.
     PairRow {
-        row: Row,
+        /// Boxed: a row is much bigger than the other messages.
+        row: Box<Row>,
     },
     /// Market-wide numbers. Sent on connect and when they change, at most
     /// every couple of seconds.

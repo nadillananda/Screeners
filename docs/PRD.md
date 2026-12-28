@@ -314,14 +314,21 @@ default to its market-data-only hosts (`data-api.binance.vision` and
 | EMA(n) distance % | `(last - EMA(n)) / EMA(n) * 100` |
 | ATR(n) % | Wilder's ATR as a percentage of last price |
 | Relative volume | Current bar volume / average volume of the previous 20 bars |
+| Change over 1h, 4h, 7d, 30d % | `(last - close) / close * 100`, where `close` is the newest bar that closed at least that long ago: 1m bars for 1h, 15m for 4h, 1h for 7d, 1d for 30d. Accurate to one bar; empty when the bars do not reach back that far |
+| RSI 14 on 15m, 4h, 1d | Wilder's RSI on closed bars of that timeframe, with the live price as the close of the open bar |
+| EMA 50d and 200d distance % | Distance from the 50- and 200-bar EMA of daily closes |
+| Buy share % | Taker buy volume / volume, over the last hour (1m bars) or 24 hours (1h bars). Binance only, since other exchanges do not report taker volume in candles |
 
 Indicator math lives in one Rust crate with unit tests against known values.
 Every formula is documented next to the code.
 
 ### 7.3 Timeframes
 
-MVP computes indicators on one configurable timeframe (default 1h). 1.0
-supports 5m, 15m, 1h, 4h and 1d at the same time.
+The main indicators (RSI, EMA, ATR, relative volume) use one configurable
+timeframe (default 1h), followed live. Since 0.4, RSI 14 also comes on 15m,
+4h and 1d, and the change columns use 1m, 15m and 1d bars. Those extra
+timeframes are loaded over REST and refreshed after each bar closes, so they
+cost no extra streams (ADR 0021). 5m is left out as too noisy for a screener.
 
 ## 8. Non-functional requirements
 
@@ -431,10 +438,12 @@ Client to server: `subscribe { screen }`, `unsubscribe`,
 `watch_candles { pair_id, interval }`, `watch_candles_set { streams }` (up
 to 8 feeds at once, for layouts and compare lines), `unwatch_candles`,
 `ping`. A screen
-can include watchlist `ids` and a `search` text.
+can include watchlist `ids`, a `search` text and the `columns` on screen,
+so rows carry only those fields.
 
 Server to client: `snapshot { seq, total, rows }` on subscribe,
-`delta { seq, total, order?, upserts, removed }` after that,
+`delta { seq, total, order?, upserts, removed }` after that (rows are
+patches: only the columns asked for, and in a delta only what changed),
 `candle { pair_id, interval, candle, closed }` and `pair_row { row }` for
 the open chart, `resync_candles` after an upstream gap,
 `summary { summary }` on connect and at most every 2 s,

@@ -5,17 +5,22 @@ import type { ErrorCode } from "./ErrorCode";
 import type { Interval } from "./Interval";
 import type { MarketSummary } from "./MarketSummary";
 import type { Row } from "./Row";
+import type { RowPatch } from "./RowPatch";
 
-export type ServerMessage = { "type": "snapshot", seq: number, total: number, rows: Array<Row>, } | { "type": "delta", seq: number, total: number, 
+export type ServerMessage = { "type": "snapshot", seq: number, total: number, rows: Array<RowPatch>, } | { "type": "delta", seq: number, total: number, 
 /**
  * Row ids in display order. Only sent when the order changed.
  */
 order: Array<string> | null, 
 /**
- * New or changed rows.
+ * New rows in full, and changed rows with only what changed.
  */
-upserts: Array<Row>, 
+upserts: Array<RowPatch>, 
 /**
  * Ids of rows that no longer match.
  */
-removed: Array<string>, } | { "type": "candle", pair_id: string, interval: Interval, candle: Candle, closed: boolean, } | { "type": "resync_candles", pair_id: string, interval: Interval, } | { "type": "pair_row", row: Row, } | { "type": "summary", summary: MarketSummary, } | { "type": "alert", alert: AlertEvent, } | { "type": "error", code: ErrorCode, message: string, } | { "type": "pong" };
+removed: Array<string>, } | { "type": "candle", pair_id: string, interval: Interval, candle: Candle, closed: boolean, } | { "type": "resync_candles", pair_id: string, interval: Interval, } | { "type": "pair_row", 
+/**
+ * Boxed: a row is much bigger than the other messages.
+ */
+row: Row, } | { "type": "summary", summary: MarketSummary, } | { "type": "alert", alert: AlertEvent, } | { "type": "error", code: ErrorCode, message: string, } | { "type": "pong" };

@@ -95,6 +95,7 @@ pub(super) fn ohlc_rows(rows: &serde_json::Value) -> Result<Vec<Candle>, FeedErr
                 low: num(3)?,
                 close: num(4)?,
                 volume: num(6)?,
+                taker_buy_volume: None,
             })
         })
         .collect()
@@ -160,5 +161,6 @@ pub(super) fn ws_ohlc_candle(bar: &WsOhlc) -> Result<Candle, FeedError> {
         low: bar.low,
         close: bar.close,
         volume: bar.volume,
+        taker_buy_volume: None,
     })
 }

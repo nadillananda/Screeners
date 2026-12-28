@@ -50,6 +50,16 @@ export function formatPct(value: number | null): string {
   return `${sign}${fixed2.format(value)}%`
 }
 
+const fixed1 = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+})
+
+/** A share from 0 to 100, e.g. `52.3%`. */
+export function formatShare(value: number | null): string {
+  return value === null || !Number.isFinite(value) ? MISSING : `${fixed1.format(value)}%`
+}
+
 export function formatVolume(value: number): string {
   return Number.isFinite(value) ? compact.format(value) : MISSING
 }

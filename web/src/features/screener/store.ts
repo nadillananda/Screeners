@@ -8,15 +8,17 @@ import type { Row } from '../../lib/protocol/Row'
 import type { Screen } from '../../lib/protocol/Screen'
 import { load, save } from '../../lib/storage'
 import type { StreamStatus } from '../../workers/messages'
-import { ALL_COLUMN_IDS } from './columnMeta'
-import { DEFAULT_SCREEN, MAX_CONDITIONS, MAX_ROWS } from './fields'
+import { ADDED_HIDDEN, ALL_COLUMN_IDS, LAYOUT_VERSION } from './columnMeta'
+import { DEFAULT_SCREEN, isField, MAX_CONDITIONS, MAX_ROWS } from './fields'
 import {
   type ColumnLayout,
   EMPTY_LAYOUT,
   moveColumn,
   normalizeLayout,
+  orderedIds,
   resizeColumn,
   toggleHidden,
+  withAddedHidden,
 } from './layout'
 
 const WATCHLIST_KEY = 'screeners.watchlist'
@@ -27,10 +29,22 @@ const OLD_HIDDEN_KEY = 'screeners.hiddenColumns'
 const NO_MATCH = ['none:none-none']
 export const MAX_WATCHLIST = 300
 
+/**
+ * A layout read from storage, an account or a link: known columns only, and
+ * the columns added since it was saved start hidden.
+ */
+export function readLayout(raw: unknown): ColumnLayout {
+  return withAddedHidden(normalizeLayout(raw, ALL_COLUMN_IDS), ADDED_HIDDEN, LAYOUT_VERSION)
+}
+
+/** The columns a first-time visitor sees. */
+export const DEFAULT_LAYOUT: ColumnLayout = readLayout(EMPTY_LAYOUT)
+
 function savedLayout(): ColumnLayout {
   const stored = load<unknown>(LAYOUT_KEY, null)
-  if (stored != null) return normalizeLayout(stored, ALL_COLUMN_IDS)
-  return normalizeLayout({ hidden: load<unknown>(OLD_HIDDEN_KEY, []) }, ALL_COLUMN_IDS)
+  if (stored != null) return readLayout(stored)
+  const old = load<unknown>(OLD_HIDDEN_KEY, null)
+  return old != null ? readLayout({ hidden: old }) : DEFAULT_LAYOUT
 }
 
 export type View = 'all' | 'watchlist'
@@ -80,6 +94,8 @@ interface ScreenerState {
   /** Replaces the watchlist, e.g. with the copy synced to the account. */
   setWatchlist: (ids: string[]) => void
   toggleColumn: (id: string) => void
+  /** Shows or hides several columns at once, such as a whole group. */
+  setColumnsHidden: (ids: readonly string[], hidden: boolean) => void
   moveColumn: (id: string, toIndex: number) => void
   resizeColumn: (id: string, width: number | null) => void
   resetColumns: () => void
@@ -91,10 +107,31 @@ interface ScreenerState {
   setSummary: (summary: MarketSummary) => void
 }
 
-function compose(base: Screen, view: View, search: string, watchlist: string[]): Screen {
+/**
+ * The fields of the columns on screen, sorted so that moving a column does
+ * not count as a change. The server sends only these with each row.
+ */
+export function shownFields(layout: ColumnLayout): Field[] {
+  return orderedIds(ALL_COLUMN_IDS, layout)
+    .filter((id) => !layout.hidden.includes(id) && isField(id))
+    .sort() as Field[]
+}
+
+function compose(
+  base: Screen,
+  view: View,
+  search: string,
+  watchlist: string[],
+  layout: ColumnLayout,
+): Screen {
   const ids = view === 'watchlist' ? (watchlist.length > 0 ? watchlist : NO_MATCH) : []
   const text = search.trim()
-  return { ...base, ids, search: text ? text.slice(0, 24) : undefined }
+  return {
+    ...base,
+    ids,
+    search: text ? text.slice(0, 24) : undefined,
+    columns: shownFields(layout),
+  }
 }
 
 export const useScreenerStore = create<ScreenerState>()((set, get) => {
@@ -102,25 +139,30 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
   /** Applies a change to the user's screen and recomputes what gets sent. */
   const update = (patch: Partial<ScreenerState>) => {
     const s = { ...get(), ...patch }
-    set({ ...patch, screen: compose(s.base, s.view, s.search, s.watchlist) })
+    const next = compose(s.base, s.view, s.search, s.watchlist, s.layout)
+    // Keep the same object when nothing that matters changed (a column was
+    // moved or resized), so the stream does not subscribe again.
+    const same = JSON.stringify(next) === JSON.stringify(s.screen)
+    set({ ...patch, screen: same ? s.screen : next })
   }
   const edit = (change: (s: Screen) => Screen) =>
     update({ base: change(get().base), activePreset: null, sharedName: null, error: null })
   const changeLayout = (change: (l: ColumnLayout) => ColumnLayout) => {
     const layout = change(get().layout)
     save(LAYOUT_KEY, layout)
-    set({ layout, layoutOwned: true })
+    update({ layout, layoutOwned: true })
   }
 
+  const layout = savedLayout()
   return {
     base: DEFAULT_SCREEN,
-    screen: compose(DEFAULT_SCREEN, 'all', '', watchlist),
+    screen: compose(DEFAULT_SCREEN, 'all', '', watchlist, layout),
     activePreset: 'top-gainers',
     sharedName: null,
     view: 'all',
     search: '',
     watchlist,
-    layout: savedLayout(),
+    layout,
     layoutOwned: true,
     rows: [],
     total: 0,
@@ -147,7 +189,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
         sharedName: name,
       })
       if (layout != null) {
-        set({ layout: normalizeLayout(layout, ALL_COLUMN_IDS), layoutOwned: false })
+        update({ layout: readLayout(layout), layoutOwned: false })
       }
     },
     setQuotes: (quotes) => edit((s) => ({ ...s, quotes })),
@@ -185,13 +227,20 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       update({ watchlist: next })
     },
     toggleColumn: (id) => changeLayout((l) => toggleHidden(l, id)),
+    setColumnsHidden: (ids, hidden) =>
+      changeLayout((l) => ({
+        ...l,
+        hidden: hidden
+          ? [...new Set([...l.hidden, ...ids])]
+          : l.hidden.filter((x) => !ids.includes(x)),
+      })),
     moveColumn: (id, toIndex) => changeLayout((l) => moveColumn(l, ALL_COLUMN_IDS, id, toIndex)),
     resizeColumn: (id, width) => changeLayout((l) => resizeColumn(l, id, width)),
-    resetColumns: () => changeLayout(() => EMPTY_LAYOUT),
+    resetColumns: () => changeLayout(() => DEFAULT_LAYOUT),
     setLayout: (layout) => {
-      const clean = normalizeLayout(layout, ALL_COLUMN_IDS)
+      const clean = readLayout(layout)
       save(LAYOUT_KEY, clean)
-      set({ layout: clean, layoutOwned: true })
+      update({ layout: clean, layoutOwned: true })
     },
     receiveRows: (rows, total) => set({ rows, total, loaded: true, fresh: true, lostAt: null }),
     setStatus: (status) =>

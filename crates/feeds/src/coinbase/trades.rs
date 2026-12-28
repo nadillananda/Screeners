@@ -172,6 +172,7 @@ fn add(candle: Option<Candle>, open_time: i64, t: Trade) -> Candle {
             low: t.price,
             close: t.price,
             volume: t.size,
+            taker_buy_volume: None,
         },
     }
 }
@@ -281,7 +282,7 @@ mod tests {
     }
 
     fn candle(open_time: i64, open: f64, high: f64, low: f64, close: f64, volume: f64) -> Candle {
-        Candle { open_time, open, high, low, close, volume }
+        Candle { open_time, open, high, low, close, volume, taker_buy_volume: None }
     }
 
     #[test]
