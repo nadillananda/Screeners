@@ -18,9 +18,11 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use screeners_core::{
-    CandleStream, ClientMessage, ErrorCode, MAX_CANDLE_STREAMS, MarketSummary, ServerMessage,
+    CandleStream, ClientMessage, ErrorCode, Exchange, MAX_CANDLE_STREAMS, MarketSummary, OrderBook,
+    ServerMessage, TradePrint,
 };
 use screeners_engine::{ScreenView, Snapshot};
+use screeners_feeds::depth::{DepthEvent, DepthHub, DepthWatch};
 use screeners_feeds::hub::{HubEvent, KlineWatch};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, watch};
@@ -41,6 +43,10 @@ const MSG_LIMIT: u32 = 10;
 const MSG_WINDOW: Duration = Duration::from_secs(5);
 /// The summary strip does not need to move faster than this.
 const SUMMARY_EVERY: Duration = Duration::from_secs(2);
+/// Order book and trade updates go out at most this often.
+const DEPTH_EVERY: Duration = Duration::from_millis(250);
+/// Trades held between flushes; a burst beyond this keeps the newest.
+const MAX_HELD_TRADES: usize = 200;
 
 pub async fn upgrade(
     State(state): State<AppState>,
@@ -57,6 +63,7 @@ pub async fn upgrade(
         return (StatusCode::TOO_MANY_REQUESTS, "too many connections").into_response();
     };
     let mut session = Session::new(state.snapshots.clone(), state.charts.clone());
+    session.depth_hub = state.depth.clone();
     // Alerts reach a tab only if it was signed in when it connected; the
     // client reconnects after signing in or out.
     if let (Some(user), Some(alerts)) = (user, &state.alerts) {
@@ -65,6 +72,17 @@ pub async fn upgrade(
     ws.max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
         .on_upgrade(move |socket| run(socket, session, guard))
+}
+
+/// The order book and trades of the pair the client watches.
+struct Depth {
+    pair_id: String,
+    watch: DepthWatch,
+    book: bool,
+    trades: bool,
+    min_quote: f64,
+    latest: Option<Arc<OrderBook>>,
+    held: Vec<TradePrint>,
 }
 
 /// One live candle feed the client follows.
@@ -85,6 +103,8 @@ struct Session {
     summary: Option<(Instant, MarketSummary)>,
     /// The signed-in user and the alert feed, if any.
     alerts: Option<(Uuid, broadcast::Receiver<UserEvent>)>,
+    depth_hub: Option<DepthHub>,
+    depth: Option<Depth>,
 }
 
 impl Session {
@@ -97,7 +117,79 @@ impl Session {
             sent_rows: HashMap::new(),
             summary: None,
             alerts: None,
+            depth_hub: None,
+            depth: None,
         }
+    }
+
+    fn watch_depth(
+        &mut self,
+        pair_id: Option<String>,
+        book: bool,
+        trades: bool,
+        min_quote: f64,
+    ) -> Vec<ServerMessage> {
+        let Some(pair_id) = pair_id.filter(|_| book || trades) else {
+            self.depth = None;
+            return vec![];
+        };
+        if let Some(d) = self.depth.as_mut().filter(|d| d.pair_id == pair_id) {
+            (d.book, d.trades, d.min_quote) = (book, trades, min_quote.max(0.0));
+            return vec![];
+        }
+        let snap = self.snapshots.borrow().clone();
+        let Some(pair) = snap.pairs.get(&pair_id) else {
+            return vec![error(ErrorCode::UnknownPair, "unknown pair")];
+        };
+        let Some(hub) = self.depth_hub.as_ref().filter(|_| pair.exchange == Exchange::Binance)
+        else {
+            self.depth = None;
+            return vec![error(
+                ErrorCode::Unavailable,
+                "the order book is only available for Binance pairs so far",
+            )];
+        };
+        self.depth = Some(Depth {
+            watch: hub.watch(&pair.native),
+            pair_id,
+            book,
+            trades,
+            min_quote: min_quote.max(0.0),
+            latest: None,
+            held: Vec::new(),
+        });
+        vec![]
+    }
+
+    fn on_depth(&mut self, event: Result<DepthEvent, RecvError>) {
+        let Some(d) = self.depth.as_mut() else { return };
+        match event {
+            Ok(DepthEvent::Book(book)) => d.latest = Some(book),
+            Ok(DepthEvent::Trade(t)) if d.trades && t.price * t.qty >= d.min_quote => {
+                if d.held.len() == MAX_HELD_TRADES {
+                    d.held.remove(0);
+                }
+                d.held.push(t);
+            }
+            Ok(DepthEvent::Trade(_)) | Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => self.depth = None,
+        }
+    }
+
+    /// What piled up since the last flush.
+    fn flush_depth(&mut self) -> Vec<ServerMessage> {
+        let Some(d) = self.depth.as_mut() else { return vec![] };
+        let mut out = Vec::new();
+        if let Some(book) = d.latest.take().filter(|_| d.book) {
+            out.push(ServerMessage::Book { pair_id: d.pair_id.clone(), book: (*book).clone() });
+        }
+        if !d.held.is_empty() {
+            out.push(ServerMessage::Trades {
+                pair_id: d.pair_id.clone(),
+                trades: std::mem::take(&mut d.held),
+            });
+        }
+        out
     }
 
     async fn on_client(&mut self, parsed: Option<ClientMessage>) -> Vec<ServerMessage> {
@@ -119,6 +211,9 @@ impl Session {
                 first.into_iter().collect()
             }
             Some(ClientMessage::UnwatchCandles) => self.watch_set(Vec::new()).await,
+            Some(ClientMessage::WatchDepth { pair_id, book, trades, min_quote }) => {
+                self.watch_depth(pair_id, book, trades, min_quote)
+            }
             Some(ClientMessage::WatchCandles { pair_id, interval }) => {
                 self.watch_set(vec![CandleStream { pair_id, interval }]).await
             }
@@ -231,6 +326,7 @@ async fn run(mut socket: WebSocket, mut session: Session, _guard: ConnGuard) {
     let mut last_seen = Instant::now();
     let mut window = (Instant::now(), 0u32);
     let mut keepalive = tokio::time::interval(KEEPALIVE);
+    let mut depth_tick = tokio::time::interval(DEPTH_EVERY);
     keepalive.reset();
 
     let first = session.snapshots.borrow().clone();
@@ -288,6 +384,8 @@ async fn run(mut socket: WebSocket, mut session: Session, _guard: ConnGuard) {
                 Some(alert) => outgoing = vec![ServerMessage::Alert { alert }],
                 None => session.alerts = None,
             },
+            event = next_depth(&mut session.depth) => session.on_depth(event),
+            _ = depth_tick.tick() => outgoing = session.flush_depth(),
             _ = keepalive.tick() => {
                 if last_seen.elapsed() > IDLE_TIMEOUT { break }
                 if socket.send(Message::Ping(Bytes::new())).await.is_err() { break }
@@ -311,6 +409,14 @@ async fn next_alert(
 }
 
 /// The next event from any open candle feed, with the feed's index.
+/// The next book or trade for the watched pair, or never without one.
+async fn next_depth(depth: &mut Option<Depth>) -> Result<DepthEvent, RecvError> {
+    match depth {
+        Some(d) => d.watch.events.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
 async fn next_candle(open: &mut [Chart]) -> (usize, Result<HubEvent, RecvError>) {
     let feeds: Vec<_> = open
         .iter_mut()
@@ -395,6 +501,25 @@ mod tests {
             stale: false,
             updated_at,
         }
+    }
+
+    #[tokio::test]
+    async fn depth_watches_check_the_pair_and_exchange() {
+        let (_tx, rx) = watch::channel(Arc::new(snapshot_with(row(1))));
+        let mut session = Session::new(rx, None);
+        session.depth_hub = Some(DepthHub::binance("ws://127.0.0.1:9"));
+        let out = session.watch_depth(Some("binance:NOPE-USDT".into()), true, false, 0.0);
+        assert!(matches!(
+            out.as_slice(),
+            [ServerMessage::Error { code: ErrorCode::UnknownPair, .. }]
+        ));
+        assert!(session.watch_depth(Some("binance:BTC-USDT".into()), true, false, 0.0).is_empty());
+        assert!(session.depth.is_some());
+        // Changing what to show keeps the same feed; nothing to show stops it.
+        assert!(session.watch_depth(Some("binance:BTC-USDT".into()), false, true, 1e5).is_empty());
+        assert_eq!(session.depth.as_ref().map(|d| (d.book, d.trades)), Some((false, true)));
+        assert!(session.watch_depth(Some("binance:BTC-USDT".into()), false, false, 0.0).is_empty());
+        assert!(session.depth.is_none());
     }
 
     #[tokio::test]

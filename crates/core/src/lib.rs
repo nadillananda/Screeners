@@ -19,8 +19,8 @@ pub use market::{
 };
 pub use patch::{FieldSet, RowPatch};
 pub use protocol::{
-    AlertEvent, AlertKind, CandleStream, ClientMessage, ErrorCode, MAX_CANDLE_STREAMS,
-    ServerMessage,
+    AlertEvent, AlertKind, CandleStream, ClientMessage, ErrorCode, MAX_CANDLE_STREAMS, OrderBook,
+    ServerMessage, TradePrint,
 };
 pub use screen::{
     Condition, Field, Row, Rule, STABLE_BASES, Screen, ScreenError, Sort, SortDir, is_stable_base,

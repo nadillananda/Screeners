@@ -30,7 +30,7 @@ import { MiniChart } from './MiniChart'
 import { ObjectList } from './ObjectList'
 import { ReplayBar, type ReplaySpeed } from './ReplayBar'
 import { ShortcutsDialog } from './ShortcutsDialog'
-import { SymbolPanel } from './SymbolPanel'
+import { SidePanel } from './SidePanel'
 import { useChartStore } from './store'
 import { startChartSync } from './sync'
 import { INTERVALS, intervalSeconds, LAYOUTS } from './types'
@@ -541,7 +541,9 @@ export function ChartPage({ pairId, tf }: Props) {
         ))}
       </div>
 
-      {panelOpen && <SymbolPanel current={pairId} onOpen={openSymbol} />}
+      {panelOpen && (
+        <SidePanel pairId={pairId} decimals={row?.price_decimals ?? null} onOpen={openSymbol} />
+      )}
 
       {dialog && <IndicatorsDialog focusId={dialog.focus} onClose={() => setDialog(null)} />}
       {settingsOpen && <ChartSettingsDialog onClose={() => setSettingsOpen(false)} />}

@@ -3,4 +3,4 @@ import type { CandleStream } from "./CandleStream";
 import type { Interval } from "./Interval";
 import type { Screen } from "./Screen";
 
-export type ClientMessage = { "type": "subscribe", screen: Screen, } | { "type": "unsubscribe" } | { "type": "watch_candles", pair_id: string, interval: Interval, } | { "type": "watch_candles_set", streams: Array<CandleStream>, } | { "type": "unwatch_candles" } | { "type": "ping" };
+export type ClientMessage = { "type": "subscribe", screen: Screen, } | { "type": "unsubscribe" } | { "type": "watch_candles", pair_id: string, interval: Interval, } | { "type": "watch_candles_set", streams: Array<CandleStream>, } | { "type": "unwatch_candles" } | { "type": "watch_depth", pair_id: string | null, book: boolean, trades: boolean, min_quote: number, } | { "type": "ping" };

@@ -21,8 +21,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::Context;
+use screeners_core::Exchange;
 use screeners_engine::{Engine, EngineConfig};
 use screeners_feeds::Venue;
+use screeners_feeds::depth::DepthHub;
 use screeners_feeds::info::{coingecko, fear_greed};
 use screeners_store::Store;
 use tokio::sync::mpsc;
@@ -127,7 +129,12 @@ async fn main() -> anyhow::Result<()> {
         None => (None, None, None),
     };
     let bind = cfg.bind;
-    let services = Services { store, charts, auth, alerts, push, mailer };
+    let depth = cfg
+        .exchanges
+        .iter()
+        .find(|(exchange, _)| *exchange == Exchange::Binance)
+        .map(|(_, venue)| DepthHub::binance(&venue.ws_url));
+    let services = Services { store, charts, auth, alerts, push, mailer, depth };
     let router = app::router(AppState::new(cfg, snapshots, services));
     let listener =
         tokio::net::TcpListener::bind(bind).await.with_context(|| format!("binding {bind}"))?;

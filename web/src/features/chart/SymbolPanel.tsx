@@ -34,7 +34,7 @@ export function SymbolPanel({
   const results = useMemo(() => (q ? searchSymbols(all, q) : []), [all, q])
 
   return (
-    <aside className={styles.panel} aria-label="Coins">
+    <section className={styles.panelInner} aria-label="Coins">
       <label className={styles.searchField}>
         {icons.search}
         <span className="visually-hidden">Find a coin</span>
@@ -106,6 +106,6 @@ export function SymbolPanel({
           </ul>
         </>
       )}
-    </aside>
+    </section>
   )
 }

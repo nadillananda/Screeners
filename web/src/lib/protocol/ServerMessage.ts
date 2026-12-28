@@ -4,8 +4,10 @@ import type { Candle } from "./Candle";
 import type { ErrorCode } from "./ErrorCode";
 import type { Interval } from "./Interval";
 import type { MarketSummary } from "./MarketSummary";
+import type { OrderBook } from "./OrderBook";
 import type { Row } from "./Row";
 import type { RowPatch } from "./RowPatch";
+import type { TradePrint } from "./TradePrint";
 
 export type ServerMessage = { "type": "snapshot", seq: number, total: number, rows: Array<RowPatch>, } | { "type": "delta", seq: number, total: number, 
 /**
@@ -23,4 +25,4 @@ removed: Array<string>, } | { "type": "candle", pair_id: string, interval: Inter
 /**
  * Boxed: a row is much bigger than the other messages.
  */
-row: Row, } | { "type": "summary", summary: MarketSummary, } | { "type": "alert", alert: AlertEvent, } | { "type": "error", code: ErrorCode, message: string, } | { "type": "pong" };
+row: Row, } | { "type": "summary", summary: MarketSummary, } | { "type": "book", pair_id: string, book: OrderBook, } | { "type": "trades", pair_id: string, trades: Array<TradePrint>, } | { "type": "alert", alert: AlertEvent, } | { "type": "error", code: ErrorCode, message: string, } | { "type": "pong" };
