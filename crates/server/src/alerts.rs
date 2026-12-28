@@ -333,7 +333,7 @@ mod tests {
     }
 
     fn snap(rows: Vec<Row>) -> Snapshot {
-        Snapshot { seq: 1, rows, ..Snapshot::default() }
+        Snapshot { seq: 1, rows: Arc::new(rows.into()), ..Snapshot::default() }
     }
 
     #[test]

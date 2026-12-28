@@ -72,6 +72,7 @@ export const DEFAULT_SCREEN: Screen = {
   sort: { field: 'change_24h_pct', dir: 'desc' },
   limit: 100,
   hide_stables: true,
+  columns: [],
 }
 
 /** Rows per "Show more" step, and the most one screen can show. */

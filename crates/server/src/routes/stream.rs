@@ -356,7 +356,7 @@ mod tests {
         Snapshot {
             seq: 1,
             pairs: Arc::new(HashMap::from([(row.id.clone(), pair)])),
-            rows: vec![row],
+            rows: Arc::new(vec![row].into()),
             summary,
             ..Snapshot::default()
         }

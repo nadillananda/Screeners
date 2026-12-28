@@ -9,12 +9,13 @@ import type { Screen } from '../../lib/protocol/Screen'
 import { load, save } from '../../lib/storage'
 import type { StreamStatus } from '../../workers/messages'
 import { ALL_COLUMN_IDS } from './columnMeta'
-import { DEFAULT_SCREEN, MAX_CONDITIONS, MAX_ROWS } from './fields'
+import { DEFAULT_SCREEN, isField, MAX_CONDITIONS, MAX_ROWS } from './fields'
 import {
   type ColumnLayout,
   EMPTY_LAYOUT,
   moveColumn,
   normalizeLayout,
+  orderedIds,
   resizeColumn,
   toggleHidden,
 } from './layout'
@@ -91,10 +92,31 @@ interface ScreenerState {
   setSummary: (summary: MarketSummary) => void
 }
 
-function compose(base: Screen, view: View, search: string, watchlist: string[]): Screen {
+/**
+ * The fields of the columns on screen, sorted so that moving a column does
+ * not count as a change. The server sends only these with each row.
+ */
+export function shownFields(layout: ColumnLayout): Field[] {
+  return orderedIds(ALL_COLUMN_IDS, layout)
+    .filter((id) => !layout.hidden.includes(id) && isField(id))
+    .sort() as Field[]
+}
+
+function compose(
+  base: Screen,
+  view: View,
+  search: string,
+  watchlist: string[],
+  layout: ColumnLayout,
+): Screen {
   const ids = view === 'watchlist' ? (watchlist.length > 0 ? watchlist : NO_MATCH) : []
   const text = search.trim()
-  return { ...base, ids, search: text ? text.slice(0, 24) : undefined }
+  return {
+    ...base,
+    ids,
+    search: text ? text.slice(0, 24) : undefined,
+    columns: shownFields(layout),
+  }
 }
 
 export const useScreenerStore = create<ScreenerState>()((set, get) => {
@@ -102,25 +124,30 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
   /** Applies a change to the user's screen and recomputes what gets sent. */
   const update = (patch: Partial<ScreenerState>) => {
     const s = { ...get(), ...patch }
-    set({ ...patch, screen: compose(s.base, s.view, s.search, s.watchlist) })
+    const next = compose(s.base, s.view, s.search, s.watchlist, s.layout)
+    // Keep the same object when nothing that matters changed (a column was
+    // moved or resized), so the stream does not subscribe again.
+    const same = JSON.stringify(next) === JSON.stringify(s.screen)
+    set({ ...patch, screen: same ? s.screen : next })
   }
   const edit = (change: (s: Screen) => Screen) =>
     update({ base: change(get().base), activePreset: null, sharedName: null, error: null })
   const changeLayout = (change: (l: ColumnLayout) => ColumnLayout) => {
     const layout = change(get().layout)
     save(LAYOUT_KEY, layout)
-    set({ layout, layoutOwned: true })
+    update({ layout, layoutOwned: true })
   }
 
+  const layout = savedLayout()
   return {
     base: DEFAULT_SCREEN,
-    screen: compose(DEFAULT_SCREEN, 'all', '', watchlist),
+    screen: compose(DEFAULT_SCREEN, 'all', '', watchlist, layout),
     activePreset: 'top-gainers',
     sharedName: null,
     view: 'all',
     search: '',
     watchlist,
-    layout: savedLayout(),
+    layout,
     layoutOwned: true,
     rows: [],
     total: 0,
@@ -147,7 +174,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
         sharedName: name,
       })
       if (layout != null) {
-        set({ layout: normalizeLayout(layout, ALL_COLUMN_IDS), layoutOwned: false })
+        update({ layout: normalizeLayout(layout, ALL_COLUMN_IDS), layoutOwned: false })
       }
     },
     setQuotes: (quotes) => edit((s) => ({ ...s, quotes })),
@@ -191,7 +218,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     setLayout: (layout) => {
       const clean = normalizeLayout(layout, ALL_COLUMN_IDS)
       save(LAYOUT_KEY, clean)
-      set({ layout: clean, layoutOwned: true })
+      update({ layout: clean, layoutOwned: true })
     },
     receiveRows: (rows, total) => set({ rows, total, loaded: true, fresh: true, lostAt: null }),
     setStatus: (status) =>

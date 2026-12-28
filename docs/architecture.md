@@ -67,15 +67,18 @@ server ──► engine ──► core
    false }`, waits with exponential backoff plus jitter, and reconnects.
 2. **Engine.** A single task owns a `HashMap<pair_id, SymbolState>`. Only
    this task mutates market state, so there are no locks. Every 250 ms, if
-   anything changed, it builds an immutable `Snapshot` (one `Row` per pair)
-   and publishes `Arc<Snapshot>` through a `tokio::sync::watch` channel.
+   anything changed, it builds an immutable `Snapshot` (one `Row` per pair,
+   plus the previous snapshot's rows) and publishes `Arc<Snapshot>` through
+   a `tokio::sync::watch` channel.
    Rows whose exchange feed is down keep their last values and carry
    `stale: true`.
 3. **Server.** Each WebSocket client gets its own task holding a
    `ScreenView`. When a new snapshot arrives, the view filters, sorts and
    limits the rows for that client's screen, compares them with what the
    client already has, and sends either a full `snapshot` or a `delta`
-   (changed rows, removed ids, and the new order only if it changed).
+   (changed rows, removed ids, and the new order only if it changed). Rows
+   go out as patches: only the columns the client shows, and in a delta
+   only the values that changed (ADR 0020).
 4. **Web worker.** The browser worker owns the WebSocket, decodes
    MessagePack, applies deltas to its own copy of the rows and posts an
    ordered array to the main thread at most 4 times a second.
@@ -178,9 +181,14 @@ Every message has a `type` field, for example:
 ```json
 { "type": "delta", "seq": 1042, "total": 87,
   "order": null,
-  "upserts": [{ "id": "binance:BTC-USDT", "price": 97312.4, "...": "..." }],
+  "upserts": [{ "id": "binance:BTC-USDT", "price": 97312.4, "rsi14": 61.2,
+                "updated_at": 1798416000123 }],
   "removed": ["binance:DOGE-USDT"] }
 ```
+
+Rows in `snapshot` and `upserts` are `RowPatch` values: the `id`, plus
+whatever the client needs. A missing field keeps the value the client has;
+`null` clears it. The screen's `columns` lists the optional fields to send.
 
 ## Adding an exchange
 

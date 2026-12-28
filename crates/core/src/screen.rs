@@ -15,6 +15,8 @@ pub const MAX_QUOTES: usize = 10;
 pub const MAX_IDS: usize = 300;
 pub const MAX_ID_LEN: usize = 64;
 pub const MAX_SEARCH_LEN: usize = 24;
+/// More than there are fields, so a client can always ask for all of them.
+pub const MAX_COLUMNS: usize = 64;
 
 /// One line in the screener table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -72,6 +74,13 @@ pub enum Field {
     Ema50DistPct,
     Atr14Pct,
     RelVolume,
+}
+
+impl Field {
+    /// This field's bit in a [`crate::FieldSet`].
+    pub fn bit(self) -> u64 {
+        1 << (self as u32)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
@@ -160,6 +169,11 @@ pub struct Screen {
     /// token (see [`STABLE_BASES`]).
     #[serde(default)]
     pub hide_stables: bool,
+    /// Optional fields to send with each row, usually the columns on screen.
+    /// Empty sends all of them. Identity, price, 24h change and 24h volume
+    /// always go out.
+    #[serde(default)]
+    pub columns: Vec<Field>,
 }
 
 impl Default for Screen {
@@ -174,6 +188,7 @@ impl Default for Screen {
             sort: Sort { field: Field::QuoteVolume24h, dir: SortDir::Desc },
             limit: 100,
             hide_stables: false,
+            columns: Vec::new(),
         }
     }
 }
@@ -210,6 +225,8 @@ pub enum ScreenError {
     TooManyIds,
     #[error("search text can be at most {MAX_SEARCH_LEN} characters")]
     SearchTooLong,
+    #[error("a screen can list at most {MAX_COLUMNS} columns")]
+    TooManyColumns,
 }
 
 impl Screen {
@@ -231,6 +248,9 @@ impl Screen {
         }
         if self.search.as_ref().is_some_and(|s| s.chars().count() > MAX_SEARCH_LEN) {
             return Err(ScreenError::SearchTooLong);
+        }
+        if self.columns.len() > MAX_COLUMNS {
+            return Err(ScreenError::TooManyColumns);
         }
         Ok(())
     }

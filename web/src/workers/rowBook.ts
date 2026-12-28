@@ -1,5 +1,32 @@
 import type { Row } from '../lib/protocol/Row'
+import type { RowPatch } from '../lib/protocol/RowPatch'
 import type { ServerMessage } from '../lib/protocol/ServerMessage'
+
+/** A row with every value empty, for the fields a patch leaves out. */
+const EMPTY: Omit<Row, 'id'> = {
+  exchange: 'binance',
+  base: '',
+  quote: '',
+  price: 0,
+  price_decimals: null,
+  change_24h_pct: 0,
+  quote_volume_24h: 0,
+  rsi14: null,
+  ema20_dist_pct: null,
+  ema50_dist_pct: null,
+  atr14_pct: null,
+  rel_volume: null,
+  stale: false,
+  updated_at: 0,
+}
+
+/**
+ * Lays a patch over the row it updates, or over an empty row for a new one.
+ * A field missing from the patch keeps its value; `null` clears it.
+ */
+export function applyPatch(prev: Row | undefined, patch: RowPatch): Row {
+  return { ...(prev ?? { ...EMPTY, id: patch.id }), ...patch } as Row
+}
 
 /**
  * The worker's copy of the current screen result. Applies snapshots and
@@ -15,14 +42,16 @@ export class RowBook {
   apply(msg: ServerMessage): boolean {
     switch (msg.type) {
       case 'snapshot':
-        this.rows = new Map(msg.rows.map((r) => [r.id, r]))
-        this.order = msg.rows.map((r) => r.id)
+        this.rows = new Map(msg.rows.map((p) => [p.id, applyPatch(undefined, p)]))
+        this.order = msg.rows.map((p) => p.id)
         this.seq = msg.seq
         this.total = msg.total
         return true
       case 'delta':
         for (const id of msg.removed) this.rows.delete(id)
-        for (const row of msg.upserts) this.rows.set(row.id, row)
+        for (const patch of msg.upserts) {
+          this.rows.set(patch.id, applyPatch(this.rows.get(patch.id), patch))
+        }
         this.order = msg.order ?? this.order.filter((id) => this.rows.has(id))
         this.seq = msg.seq
         this.total = msg.total

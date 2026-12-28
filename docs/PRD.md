@@ -431,10 +431,12 @@ Client to server: `subscribe { screen }`, `unsubscribe`,
 `watch_candles { pair_id, interval }`, `watch_candles_set { streams }` (up
 to 8 feeds at once, for layouts and compare lines), `unwatch_candles`,
 `ping`. A screen
-can include watchlist `ids` and a `search` text.
+can include watchlist `ids`, a `search` text and the `columns` on screen,
+so rows carry only those fields.
 
 Server to client: `snapshot { seq, total, rows }` on subscribe,
-`delta { seq, total, order?, upserts, removed }` after that,
+`delta { seq, total, order?, upserts, removed }` after that (rows are
+patches: only the columns asked for, and in a delta only what changed),
 `candle { pair_id, interval, candle, closed }` and `pair_row { row }` for
 the open chart, `resync_candles` after an upstream gap,
 `summary { summary }` on connect and at most every 2 s,

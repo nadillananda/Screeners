@@ -6,11 +6,13 @@
 
 pub mod indicators;
 pub mod market;
+pub mod patch;
 pub mod protocol;
 pub mod screen;
 pub mod summary;
 
 pub use market::{Candle, Exchange, Interval, MarketEvent, Pair, Ticker, decimals_from_tick};
+pub use patch::{FieldSet, RowPatch};
 pub use protocol::{
     AlertEvent, AlertKind, CandleStream, ClientMessage, ErrorCode, MAX_CANDLE_STREAMS,
     ServerMessage,

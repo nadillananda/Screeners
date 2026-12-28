@@ -39,12 +39,46 @@ const FIRST_ROWS_WAIT: Duration = Duration::from_secs(30);
 /// A closed candle on its way to storage: pair id and candle.
 pub type StoredCandle = (String, Candle);
 
+/// Rows of one snapshot, with each row's position by id.
+#[derive(Debug, Default)]
+pub struct Rows {
+    pub list: Vec<Row>,
+    pub index: HashMap<String, usize>,
+}
+
+impl Rows {
+    pub fn new(list: Vec<Row>) -> Self {
+        let index = list.iter().enumerate().map(|(i, r)| (r.id.clone(), i)).collect();
+        Self { list, index }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Row> {
+        self.index.get(id).and_then(|&i| self.list.get(i))
+    }
+}
+
+impl std::ops::Deref for Rows {
+    type Target = [Row];
+    fn deref(&self) -> &[Row] {
+        &self.list
+    }
+}
+
+impl From<Vec<Row>> for Rows {
+    fn from(list: Vec<Row>) -> Self {
+        Self::new(list)
+    }
+}
+
 /// Immutable view of every pair at one point in time.
 #[derive(Debug, Default)]
 pub struct Snapshot {
     /// Increases by one with every published snapshot.
     pub seq: u64,
-    pub rows: Vec<Row>,
+    pub rows: Arc<Rows>,
+    /// The rows of snapshot `seq - 1`. A client that saw that one gets only
+    /// what changed since; shared, so no client keeps its own copy.
+    pub prev: Option<Arc<Rows>>,
     /// Exchanges whose feed is currently connected.
     pub connected: Vec<Exchange>,
     /// Every listed pair by id, including ones without a ticker yet. Shared
@@ -61,6 +95,7 @@ pub struct Engine {
     seq: u64,
     dirty: bool,
     started: Instant,
+    last_rows: Option<Arc<Rows>>,
     tx: watch::Sender<Arc<Snapshot>>,
     sink: Option<mpsc::Sender<StoredCandle>>,
 }
@@ -76,6 +111,7 @@ impl Engine {
             seq: 0,
             dirty: false,
             started: Instant::now(),
+            last_rows: None,
             tx,
             sink: None,
         };
@@ -166,10 +202,13 @@ impl Engine {
         }
         self.dirty = false;
         self.seq += 1;
+        let rows = Arc::new(Rows::new(rows));
+        let prev = self.last_rows.replace(Arc::clone(&rows));
         let snapshot = Snapshot {
             seq: self.seq,
             summary: summarize(&rows),
             rows,
+            prev,
             connected: self.connected.clone(),
             pairs: Arc::clone(&self.directory),
         };

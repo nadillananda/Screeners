@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Row } from '../lib/protocol/Row'
-import { RowBook } from './rowBook'
+import { applyPatch, RowBook } from './rowBook'
 
 const row = (id: string, price = 1): Row => ({
   id,
@@ -55,5 +55,32 @@ describe('RowBook', () => {
       removed: [],
     })
     expect(book.ordered().map((r) => r.price)).toEqual([2, 1])
+  })
+
+  it('lays a patch over the row it changes', () => {
+    const book = new RowBook()
+    book.apply({ type: 'snapshot', seq: 1, total: 1, rows: [{ ...row('a'), rsi14: 40 }] })
+    book.apply({
+      type: 'delta',
+      seq: 2,
+      total: 1,
+      order: null,
+      upserts: [{ id: 'a', price: 2, updated_at: 5 }],
+      removed: [],
+    })
+    const a = book.ordered()[0]
+    expect([a?.price, a?.rsi14, a?.base, a?.updated_at]).toEqual([2, 40, 'a', 5])
+  })
+})
+
+describe('applyPatch', () => {
+  it('clears a value sent as null and keeps missing ones', () => {
+    const next = applyPatch({ ...row('a'), rsi14: 40, atr14_pct: 2 }, { id: 'a', rsi14: null })
+    expect([next.rsi14, next.atr14_pct]).toEqual([null, 2])
+  })
+
+  it('fills fields a new row leaves out', () => {
+    const fresh = applyPatch(undefined, { id: 'x', price: 3 })
+    expect([fresh.id, fresh.price, fresh.rsi14, fresh.stale]).toEqual(['x', 3, null, false])
   })
 })

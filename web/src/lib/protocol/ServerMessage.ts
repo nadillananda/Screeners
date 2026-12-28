@@ -5,16 +5,17 @@ import type { ErrorCode } from "./ErrorCode";
 import type { Interval } from "./Interval";
 import type { MarketSummary } from "./MarketSummary";
 import type { Row } from "./Row";
+import type { RowPatch } from "./RowPatch";
 
-export type ServerMessage = { "type": "snapshot", seq: number, total: number, rows: Array<Row>, } | { "type": "delta", seq: number, total: number, 
+export type ServerMessage = { "type": "snapshot", seq: number, total: number, rows: Array<RowPatch>, } | { "type": "delta", seq: number, total: number, 
 /**
  * Row ids in display order. Only sent when the order changed.
  */
 order: Array<string> | null, 
 /**
- * New or changed rows.
+ * New rows in full, and changed rows with only what changed.
  */
-upserts: Array<Row>, 
+upserts: Array<RowPatch>, 
 /**
  * Ids of rows that no longer match.
  */
