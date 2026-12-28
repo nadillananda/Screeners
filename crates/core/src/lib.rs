@@ -5,6 +5,7 @@
 //! to WebAssembly later.
 
 pub mod coins;
+pub mod futures;
 pub mod indicators;
 pub mod market;
 pub mod patch;
@@ -13,6 +14,10 @@ pub mod screen;
 pub mod summary;
 
 pub use coins::by_coin;
+pub use futures::{
+    CoinFutures, Funding, FuturesBoard, LiqSide, LiqTotal, Liquidation, LongShort, OiSample,
+    PerpStat, PerpVenue, SourceStatus, perp_base,
+};
 pub use market::{
     Candle, CoinInfo, Exchange, FearGreed, GlobalNumbers, Interval, MarketEvent, Pair, Ticker,
     coin_for, decimals_from_tick,

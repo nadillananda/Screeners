@@ -31,6 +31,9 @@ const EMPTY: Omit<Row, 'id'> = {
   market_cap_rank: null,
   markets: null,
   price_gap_pct: null,
+  funding_8h_pct: null,
+  open_interest_usd: null,
+  oi_change_24h_pct: null,
   stale: false,
   updated_at: 0,
 }

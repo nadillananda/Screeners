@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use screeners_core::MarketEvent;
+use screeners_core::{MarketEvent, OiSample};
+use screeners_feeds::futures::OnSamples;
 use screeners_feeds::info::OnRefresh;
 use screeners_store::Store;
 use time::OffsetDateTime;
@@ -61,6 +62,27 @@ pub fn keeper(store: Store) -> OnRefresh {
         tokio::spawn(async move {
             if let Err(err) = store.save_outside_data(key, &value).await {
                 tracing::warn!(%err, key, "saving outside data failed");
+            }
+        });
+    })
+}
+
+/// The last day of open interest, so the 24h change shows after a restart.
+pub async fn open_interest_history(store: &Store) -> Vec<OiSample> {
+    let since = (OffsetDateTime::now_utc().unix_timestamp() - 25 * 3600) * 1000;
+    store.open_interest_since(since).await.unwrap_or_else(|err| {
+        tracing::warn!(%err, "reading open interest history failed");
+        Vec::new()
+    })
+}
+
+/// Stores each set of open interest samples in the background.
+pub fn open_interest_keeper(store: Store) -> OnSamples {
+    Arc::new(move |samples: Vec<OiSample>| {
+        let store = store.clone();
+        tokio::spawn(async move {
+            if let Err(err) = store.save_open_interest(&samples).await {
+                tracing::warn!(%err, "saving open interest failed");
             }
         });
     })

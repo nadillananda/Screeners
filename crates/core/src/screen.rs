@@ -67,6 +67,12 @@ pub struct Row {
     /// On a one-row-per-coin screen: the gap between the highest and lowest
     /// price among the coin's dollar pairs, percent of the lowest.
     pub price_gap_pct: Option<f64>,
+    /// Funding rate as an 8h rate, percent, averaged over the futures exchanges.
+    pub funding_8h_pct: Option<f64>,
+    /// Open interest in US dollars, added up over the futures exchanges.
+    pub open_interest_usd: Option<f64>,
+    /// Change in open interest over 24 hours, percent.
+    pub oi_change_24h_pct: Option<f64>,
     /// True while this row's exchange feed is disconnected. The values are
     /// the last ones received before the drop.
     pub stale: bool,
@@ -100,6 +106,9 @@ impl Row {
             Field::MarketCap => self.market_cap,
             Field::MarketCapRank => self.market_cap_rank.map(f64::from),
             Field::PriceGapPct => self.price_gap_pct,
+            Field::Funding8hPct => self.funding_8h_pct,
+            Field::OpenInterestUsd => self.open_interest_usd,
+            Field::OiChange24hPct => self.oi_change_24h_pct,
         }
     }
 }
@@ -144,6 +153,11 @@ pub enum Field {
     MarketCap,
     MarketCapRank,
     PriceGapPct,
+    #[serde(rename = "funding_8h_pct")]
+    Funding8hPct,
+    OpenInterestUsd,
+    #[serde(rename = "oi_change_24h_pct")]
+    OiChange24hPct,
 }
 
 impl Field {
@@ -536,6 +550,9 @@ mod tests {
             market_cap_rank: None,
             markets: None,
             price_gap_pct: None,
+            funding_8h_pct: None,
+            open_interest_usd: None,
+            oi_change_24h_pct: None,
             stale: false,
             updated_at: 0,
         }

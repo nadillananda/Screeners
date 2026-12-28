@@ -10,7 +10,9 @@
 use std::collections::{HashMap, VecDeque};
 
 use screeners_core::indicators::{Atr, Ema, Rsi, Sma};
-use screeners_core::{Candle, CoinInfo, Exchange, Interval, Pair, Row, Ticker, coin_for};
+use screeners_core::{
+    Candle, CoinFutures, CoinInfo, Exchange, Interval, Pair, Row, Ticker, coin_for, perp_base,
+};
 
 /// Closed bars kept on the table timeframe: enough for the 7-day change.
 const HISTORY: usize = 500;
@@ -114,6 +116,14 @@ fn buy_share<'a>(bars: impl Iterator<Item = &'a Candle>, since: i64) -> Option<f
         all += c.volume;
     }
     (all > 0.0).then_some(buy / all * 100.0)
+}
+
+/// Numbers about coins from outside the spot feeds.
+#[derive(Default)]
+pub(crate) struct Outside {
+    pub coins: HashMap<String, CoinInfo>,
+    /// By coin, with unit prefixes removed (see `perp_base`).
+    pub futures: HashMap<String, CoinFutures>,
 }
 
 pub(crate) struct PairState {
@@ -249,17 +259,14 @@ impl PairState {
     /// Indicators use the open bar's close (or the live price) as a preview,
     /// so values move with the price instead of jumping once per bar.
     /// `connected` lists the exchanges whose feed is up; rows from any other
-    /// exchange are stale. `now` is Unix milliseconds. `coins` gives market
-    /// cap and rank by symbol.
-    pub(crate) fn row(
-        &self,
-        connected: &[Exchange],
-        now: i64,
-        coins: &HashMap<String, CoinInfo>,
-    ) -> Option<Row> {
+    /// exchange are stale. `now` is Unix milliseconds. `outside` gives market
+    /// cap and rank, and futures numbers, by coin.
+    pub(crate) fn row(&self, connected: &[Exchange], now: i64, outside: &Outside) -> Option<Row> {
+        let coins = &outside.coins;
         let t = self.ticker.filter(|t| t.last > 0.0 && t.quote_volume_24h > 0.0)?;
         let price = t.last;
         let coin = coin_for(coins, &self.pair.base);
+        let perp = outside.futures.get(&perp_base(&self.pair.base));
         let live = self.open_bar.map(|b| b.close);
         let pct_from =
             |base: Option<f64>| base.filter(|b| *b != 0.0).map(|b| (price - b) / b * 100.0);
@@ -299,6 +306,9 @@ impl PairState {
             market_cap_rank: coin.map(|c| c.rank),
             markets: None,
             price_gap_pct: None,
+            funding_8h_pct: perp.and_then(|f| f.funding_8h_pct),
+            open_interest_usd: perp.and_then(|f| f.open_interest_usd),
+            oi_change_24h_pct: perp.and_then(|f| f.oi_change_24h_pct),
             stale: !connected.contains(&self.pair.exchange),
             updated_at: self.updated_at,
         })
@@ -356,7 +366,7 @@ mod tests {
 
     #[test]
     fn no_row_without_ticker() {
-        assert!(PairState::new(pair(), Interval::H1).row(UP, NOON, &HashMap::new()).is_none());
+        assert!(PairState::new(pair(), Interval::H1).row(UP, NOON, &Outside::default()).is_none());
     }
 
     #[test]
@@ -364,11 +374,11 @@ mod tests {
         let mut s = PairState::new(pair(), Interval::H1);
         let dead = Ticker { last: 0.0, quote_volume_24h: 0.0, ..ticker(1.0) };
         s.on_ticker(dead);
-        assert!(s.row(UP, NOON, &HashMap::new()).is_none(), "zero price");
+        assert!(s.row(UP, NOON, &Outside::default()).is_none(), "zero price");
         s.on_ticker(Ticker { last: 2.0, ..dead });
-        assert!(s.row(UP, NOON, &HashMap::new()).is_none(), "nothing traded in 24h");
+        assert!(s.row(UP, NOON, &Outside::default()).is_none(), "nothing traded in 24h");
         s.on_ticker(Ticker { last: 2.0, quote_volume_24h: 10.0, ..dead });
-        assert_eq!(s.row(UP, NOON, &HashMap::new()).map(|r| r.price_decimals), Some(Some(2)));
+        assert_eq!(s.row(UP, NOON, &Outside::default()).map(|r| r.price_decimals), Some(Some(2)));
     }
 
     #[test]
@@ -384,11 +394,11 @@ mod tests {
     fn indicators_appear_after_warmup() {
         let mut s = PairState::new(pair(), Interval::H1);
         s.on_ticker(ticker(160.0));
-        assert_eq!(s.row(UP, NOON, &HashMap::new()).and_then(|r| r.rsi14), None);
+        assert_eq!(s.row(UP, NOON, &Outside::default()).and_then(|r| r.rsi14), None);
         let b: Vec<_> = (0..60).map(|i| candle(i, 100.0 + i as f64)).collect();
         s.on_backfill(Interval::H1, &b);
         s.on_candle(Interval::H1, candle(60, 160.0), false, 2);
-        let row = s.row(UP, NOON, &HashMap::new()).unwrap_or_else(|| panic!("row expected"));
+        let row = s.row(UP, NOON, &Outside::default()).unwrap_or_else(|| panic!("row expected"));
         assert!(!row.stale);
         assert_eq!(row.change_24h_pct, 60.0);
         // Every bar closed higher, so RSI pins at 100.
@@ -396,7 +406,7 @@ mod tests {
         assert!(row.ema20_dist_pct.is_some_and(|v| v > 0.0));
         assert_eq!(row.rel_volume, Some(1.0));
         assert!(
-            s.row(&[], NOON, &HashMap::new()).is_some_and(|r| r.stale),
+            s.row(&[], NOON, &Outside::default()).is_some_and(|r| r.stale),
             "feed down means stale"
         );
     }
@@ -408,13 +418,13 @@ mod tests {
         // 1m closes count up from 100, one per bar. The bar that closed at
         // 11:00, an hour before noon, is index 9, so it closed at 109.
         s.on_backfill(Interval::M1, &bars(Interval::M1, 70, NOON, |i| 100.0 + i as f64));
-        let row = s.row(UP, NOON, &HashMap::new()).unwrap_or_else(|| panic!("row"));
+        let row = s.row(UP, NOON, &Outside::default()).unwrap_or_else(|| panic!("row"));
         assert_eq!(row.change_1h_pct, Some((110.0 - 109.0) / 109.0 * 100.0));
 
         s.on_backfill(Interval::M15, &bars(Interval::M15, 20, NOON, |_| 100.0));
         s.on_backfill(Interval::D1, &bars(Interval::D1, 40, NOON - 12 * HOUR, |_| 55.0));
         s.on_backfill(Interval::H1, &bars(Interval::H1, 200, NOON, |_| 88.0));
-        let row = s.row(UP, NOON, &HashMap::new()).unwrap_or_else(|| panic!("row"));
+        let row = s.row(UP, NOON, &Outside::default()).unwrap_or_else(|| panic!("row"));
         assert_eq!(row.change_4h_pct, Some(10.0));
         assert_eq!(row.change_7d_pct, Some((110.0 - 88.0) / 88.0 * 100.0));
         assert_eq!(row.change_30d_pct, Some(100.0));
@@ -428,7 +438,7 @@ mod tests {
         let mut s = PairState::new(pair(), Interval::H1);
         s.on_ticker(ticker(101.0));
         s.on_backfill(Interval::M1, &bars(Interval::M1, 62, NOON, |_| 100.0));
-        let row = s.row(UP, NOON + 20_000, &HashMap::new()).unwrap_or_else(|| panic!("row"));
+        let row = s.row(UP, NOON + 20_000, &Outside::default()).unwrap_or_else(|| panic!("row"));
         assert_eq!(row.change_1h_pct, Some(1.0));
     }
 
@@ -438,13 +448,13 @@ mod tests {
         s.on_ticker(ticker(110.0));
         // Only 30 minutes of 1m bars: no 1-hour change yet.
         s.on_backfill(Interval::M1, &bars(Interval::M1, 30, NOON, |_| 100.0));
-        assert_eq!(s.row(UP, NOON, &HashMap::new()).and_then(|r| r.change_1h_pct), None);
+        assert_eq!(s.row(UP, NOON, &Outside::default()).and_then(|r| r.change_1h_pct), None);
         // 1h bars that stop two days ago: the newest one before the 7-day
         // mark is fine, but a 1-day lookback would land in the gap.
         let mut t = PairState::new(pair(), Interval::H1);
         t.on_ticker(ticker(110.0));
         t.on_backfill(Interval::H1, &bars(Interval::H1, 200, NOON - 2 * DAY, |_| 100.0));
-        assert!(t.row(UP, NOON, &HashMap::new()).and_then(|r| r.change_7d_pct).is_some());
+        assert!(t.row(UP, NOON, &Outside::default()).and_then(|r| r.change_7d_pct).is_some());
         assert_eq!(close_before(t.history.iter(), Interval::H1, NOON, DAY), None);
     }
 
@@ -458,7 +468,7 @@ mod tests {
             Interval::D1,
             &bars(Interval::D1, 250, NOON - 12 * HOUR, |i| 100.0 + i as f64),
         );
-        let row = s.row(UP, NOON, &HashMap::new()).unwrap_or_else(|| panic!("row"));
+        let row = s.row(UP, NOON, &Outside::default()).unwrap_or_else(|| panic!("row"));
         assert_eq!(row.rsi14_15m, Some(100.0), "rising closes and a higher live price");
         assert!(row.rsi14_4h.is_some_and(|v| v > 50.0), "falling closes, then a jump up");
         assert!(row.rsi14_1d.is_some());
@@ -468,7 +478,7 @@ mod tests {
         let mut t = PairState::new(pair(), Interval::H1);
         t.on_ticker(ticker(500.0));
         t.on_backfill(Interval::D1, &bars(Interval::D1, 100, NOON - 12 * HOUR, |_| 100.0));
-        let row = t.row(UP, NOON, &HashMap::new()).unwrap_or_else(|| panic!("row"));
+        let row = t.row(UP, NOON, &Outside::default()).unwrap_or_else(|| panic!("row"));
         assert_eq!((row.ema50_1d_dist_pct.is_some(), row.ema200_1d_dist_pct), (true, None));
     }
 
@@ -477,16 +487,19 @@ mod tests {
         let mut s = PairState::new(pair(), Interval::H1);
         s.on_ticker(ticker(100.0));
         let mut minutes = bars(Interval::M1, 61, NOON, |_| 100.0);
-        assert_eq!(s.row(UP, NOON, &HashMap::new()).and_then(|r| r.buy_share_1h), None);
+        assert_eq!(s.row(UP, NOON, &Outside::default()).and_then(|r| r.buy_share_1h), None);
         for (i, c) in minutes.iter_mut().enumerate() {
             c.taker_buy_volume = Some(if i % 2 == 0 { 7.0 } else { 3.0 });
         }
         s.on_backfill(Interval::M1, &minutes);
         let share =
-            s.row(UP, NOON, &HashMap::new()).and_then(|r| r.buy_share_1h).unwrap_or_default();
+            s.row(UP, NOON, &Outside::default()).and_then(|r| r.buy_share_1h).unwrap_or_default();
         assert!((share - 50.0).abs() < 1.0, "about half: {share}");
         // A bar without taker volume makes the share unknown.
         s.on_candle(Interval::M1, candle(NOON, 100.0), false, NOON);
-        assert_eq!(s.row(UP, NOON + MIN / 2, &HashMap::new()).and_then(|r| r.buy_share_1h), None);
+        assert_eq!(
+            s.row(UP, NOON + MIN / 2, &Outside::default()).and_then(|r| r.buy_share_1h),
+            None
+        );
     }
 }

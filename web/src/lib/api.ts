@@ -1,6 +1,7 @@
 import type { CreationOptionsJSON, RequestOptionsJSON } from './passkeys'
 import type { Candle } from './protocol/Candle'
 import type { CoinInfo } from './protocol/CoinInfo'
+import type { FuturesBoard } from './protocol/FuturesBoard'
 import type { Interval } from './protocol/Interval'
 import type { Row } from './protocol/Row'
 import type { Screen } from './protocol/Screen'
@@ -142,6 +143,30 @@ export interface CoinDetails {
 /** What CoinGecko says about a coin, and every tracked pair of it. */
 export function fetchCoin(base: string, signal?: AbortSignal): Promise<CoinDetails> {
   return request('GET', `/api/v1/coins/${enc(base)}`, undefined, signal)
+}
+
+/** Funding, open interest, long/short and liquidations across futures exchanges. */
+export function fetchFutures(signal?: AbortSignal): Promise<FuturesBoard> {
+  return request('GET', '/api/v1/futures', undefined, signal)
+}
+
+export interface OpenInterestHistory {
+  base: string
+  /** `[Unix milliseconds, US dollars]`, oldest first. */
+  points: [number, number][]
+}
+
+export function fetchOpenInterest(
+  base: string,
+  days: number,
+  signal?: AbortSignal,
+): Promise<OpenInterestHistory> {
+  return request(
+    'GET',
+    `/api/v1/futures/open-interest/${enc(base)}?days=${days}`,
+    undefined,
+    signal,
+  )
 }
 
 export function fetchScreen(slug: string, signal?: AbortSignal): Promise<SavedScreen> {

@@ -7,6 +7,7 @@ use std::str::FromStr;
 use anyhow::{Context, bail};
 use screeners_core::{Exchange, Interval};
 use screeners_feeds::VenueConfig;
+use screeners_feeds::futures::FuturesConfig;
 use screeners_feeds::info::coingecko::CoinGeckoConfig;
 use screeners_feeds::info::fear_greed;
 use screeners_feeds::spot::SpotConfig;
@@ -53,6 +54,10 @@ pub struct Config {
     pub coingecko: Option<CoinGeckoConfig>,
     /// Where to read the Fear & Greed Index. `FEAR_GREED=off` turns it off.
     pub fear_greed_url: Option<String>,
+    /// Futures data (funding, open interest, long/short, liquidations).
+    /// `FUTURES_EXCHANGES` picks the exchanges (all four by default);
+    /// `FUTURES=off` turns it off.
+    pub futures: Option<FuturesConfig>,
 }
 
 impl Config {
@@ -109,6 +114,10 @@ impl Config {
             fear_greed_url: (var("FEAR_GREED").as_deref() != Some("off")).then(|| {
                 var("FEAR_GREED_URL").unwrap_or_else(|| fear_greed::DEFAULT_URL.to_string())
             }),
+            futures: match var("FUTURES").as_deref() {
+                Some("off") => None,
+                _ => Some(futures_config()?),
+            },
             public_url,
         };
         if !(cfg.vapid_subject.starts_with("mailto:") || cfg.vapid_subject.starts_with("https://"))
@@ -207,6 +216,32 @@ fn exchanges() -> anyhow::Result<Vec<(Exchange, VenueConfig)>> {
         }
     }
     Ok(out)
+}
+
+fn futures_config() -> anyhow::Result<FuturesConfig> {
+    let venues = match var("FUTURES_EXCHANGES") {
+        Some(list) => list
+            .split(',')
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.parse().map_err(anyhow::Error::msg))
+            .collect::<anyhow::Result<Vec<_>>>()?,
+        None => screeners_core::PerpVenue::ALL.to_vec(),
+    };
+    let mut cfg = FuturesConfig::new(venues);
+    for (name, slot) in [
+        ("BINANCE_FUTURES_REST", &mut cfg.binance_rest),
+        ("BINANCE_FUTURES_WS", &mut cfg.binance_ws),
+        ("BYBIT_FUTURES_REST", &mut cfg.bybit_rest),
+        ("BYBIT_FUTURES_WS", &mut cfg.bybit_ws),
+        ("OKX_FUTURES_REST", &mut cfg.okx_rest),
+        ("OKX_FUTURES_WS", &mut cfg.okx_ws),
+        ("HYPERLIQUID_URL", &mut cfg.hyperliquid),
+    ] {
+        if let Some(v) = var(name) {
+            *slot = v.trim_end_matches('/').to_string();
+        }
+    }
+    Ok(cfg)
 }
 
 fn var(name: &str) -> Option<String> {

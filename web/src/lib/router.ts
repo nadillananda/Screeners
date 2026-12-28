@@ -1,14 +1,14 @@
 /**
  * Minimal URL state: `?chart=<pair>&tf=<interval>` opens a chart,
- * `?view=heatmap` or `?view=rsi` opens a market page and `?s=<slug>` loads a
+ * `?view=heatmap`, `?view=rsi` or `?view=futures` opens a market page and `?s=<slug>` loads a
  * shared screen. Back and forward work as expected.
  */
 import { useSyncExternalStore } from 'react'
 import type { Interval } from './protocol/Interval'
 
 /** Market pages besides the screener. */
-export type View = 'heatmap' | 'rsi'
-const VIEWS: readonly string[] = ['heatmap', 'rsi']
+export type View = 'heatmap' | 'rsi' | 'futures'
+const VIEWS: readonly string[] = ['heatmap', 'rsi', 'futures']
 
 export interface Route {
   chart: string | null

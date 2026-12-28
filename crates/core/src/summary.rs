@@ -131,6 +131,9 @@ mod tests {
             market_cap_rank: None,
             markets: None,
             price_gap_pct: None,
+            funding_8h_pct: None,
+            open_interest_usd: None,
+            oi_change_24h_pct: None,
             stale,
             updated_at: 0,
         }

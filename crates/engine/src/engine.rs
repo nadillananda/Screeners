@@ -9,7 +9,7 @@ use screeners_core::{
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use crate::state::PairState;
+use crate::state::{Outside, PairState};
 
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
@@ -105,6 +105,7 @@ pub struct Engine {
     last_rows: Option<Arc<Rows>>,
     last_by_coin: Option<Arc<Rows>>,
     coin_info: Arc<HashMap<String, CoinInfo>>,
+    outside: Outside,
     global: Option<GlobalNumbers>,
     fear_greed: Option<FearGreed>,
     tx: watch::Sender<Arc<Snapshot>>,
@@ -125,6 +126,7 @@ impl Engine {
             last_rows: None,
             last_by_coin: None,
             coin_info: Arc::default(),
+            outside: Outside::default(),
             global: None,
             fear_greed: None,
             tx,
@@ -195,6 +197,10 @@ impl Engine {
             MarketEvent::Coins(list) => {
                 self.coin_info =
                     Arc::new(list.into_iter().map(|c| (c.symbol.clone(), c)).collect());
+                self.outside.coins = (*self.coin_info).clone();
+            }
+            MarketEvent::Futures(list) => {
+                self.outside.futures = list.into_iter().map(|f| (f.base.clone(), f)).collect();
             }
             MarketEvent::Global(numbers) => self.global = Some(numbers),
             MarketEvent::FearGreed(index) => self.fear_greed = Some(index),
@@ -217,7 +223,7 @@ impl Engine {
         let rows: Vec<Row> = self
             .pairs
             .values()
-            .filter_map(|p| p.row(&self.connected, now, &self.coin_info))
+            .filter_map(|p| p.row(&self.connected, now, &self.outside))
             .collect();
         if self.seq == 0 && rows.is_empty() && self.started.elapsed() < FIRST_ROWS_WAIT {
             // Still dirty, so the next tick tries again.
@@ -361,6 +367,9 @@ mod tests {
             market_cap_rank: None,
             markets: None,
             price_gap_pct: None,
+            funding_8h_pct: None,
+            open_interest_usd: None,
+            oi_change_24h_pct: None,
             stale: false,
             updated_at,
         };

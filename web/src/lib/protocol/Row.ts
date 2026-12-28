@@ -71,6 +71,18 @@ markets: number | null,
  */
 price_gap_pct: number | null, 
 /**
+ * Funding rate as an 8h rate, percent, averaged over the futures exchanges.
+ */
+funding_8h_pct: number | null, 
+/**
+ * Open interest in US dollars, added up over the futures exchanges.
+ */
+open_interest_usd: number | null, 
+/**
+ * Change in open interest over 24 hours, percent.
+ */
+oi_change_24h_pct: number | null, 
+/**
  * True while this row's exchange feed is disconnected. The values are
  * the last ones received before the drop.
  */
