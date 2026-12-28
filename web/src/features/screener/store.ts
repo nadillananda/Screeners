@@ -54,6 +54,11 @@ interface ScreenerState {
   base: Screen
   /** What is sent to the server: `base` plus view and search. */
   screen: Screen
+  /**
+   * A market page's own screen, sent instead of `screen` while the page is
+   * open (the heatmap wants the top coins, not the user's filters).
+   */
+  pageScreen: Screen | null
   activePreset: string | null
   sharedName: string | null
   view: View
@@ -80,7 +85,11 @@ interface ScreenerState {
   applyPreset: (preset: Preset) => void
   loadShared: (name: string, screen: Screen, layout?: unknown) => void
   setQuotes: (quotes: string[]) => void
+  /** Opens or closes a market page's screen. Clears rows from the other one. */
+  setPageScreen: (screen: Screen | null) => void
   setHideStables: (hide: boolean) => void
+  /** One row per coin instead of one per pair. */
+  setGroupByCoin: (group: boolean) => void
   /** Rows to ask for; "Show more" raises it. Keeps the preset selected. */
   setLimit: (limit: number) => void
   setExchanges: (exchanges: Exchange[]) => void
@@ -96,6 +105,7 @@ interface ScreenerState {
   toggleColumn: (id: string) => void
   /** Shows or hides several columns at once, such as a whole group. */
   setColumnsHidden: (ids: readonly string[], hidden: boolean) => void
+  setCompact: (compact: boolean) => void
   moveColumn: (id: string, toIndex: number) => void
   resizeColumn: (id: string, width: number | null) => void
   resetColumns: () => void
@@ -157,6 +167,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
   return {
     base: DEFAULT_SCREEN,
     screen: compose(DEFAULT_SCREEN, 'all', '', watchlist, layout),
+    pageScreen: null,
     activePreset: 'top-gainers',
     sharedName: null,
     view: 'all',
@@ -182,6 +193,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
           ...screen,
           exchanges: screen.exchanges ?? [],
           hide_stables: screen.hide_stables ?? false,
+          group_by_coin: screen.group_by_coin ?? false,
           ids: [],
           search: undefined,
         },
@@ -193,7 +205,12 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       }
     },
     setQuotes: (quotes) => edit((s) => ({ ...s, quotes })),
+    setPageScreen: (pageScreen) => {
+      if (JSON.stringify(pageScreen) === JSON.stringify(get().pageScreen)) return
+      set({ pageScreen, rows: [], total: 0 })
+    },
     setHideStables: (hide) => edit((s) => ({ ...s, hide_stables: hide })),
+    setGroupByCoin: (group) => edit((s) => ({ ...s, group_by_coin: group })),
     setLimit: (limit) =>
       update({ base: { ...get().base, limit: Math.max(1, Math.min(MAX_ROWS, limit)) } }),
     setExchanges: (exchanges) => edit((s) => ({ ...s, exchanges })),
@@ -227,6 +244,11 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       update({ watchlist: next })
     },
     toggleColumn: (id) => changeLayout((l) => toggleHidden(l, id)),
+    setCompact: (compact) =>
+      changeLayout((l) => {
+        const { density: _, ...rest } = l
+        return compact ? { ...rest, density: 'compact' } : rest
+      }),
     setColumnsHidden: (ids, hidden) =>
       changeLayout((l) => ({
         ...l,

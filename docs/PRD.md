@@ -403,6 +403,7 @@ Details, crate boundaries and the folder layout are in
 | GET | `/healthz` | Liveness |
 | GET | `/readyz` | Feeds connected and database reachable |
 | GET | `/api/v1/symbols` | All tracked pairs with exchange and quote asset |
+| GET | `/api/v1/coins/{base}` | A coin's market cap, rank and supply (CoinGecko), and every tracked pair of it |
 | GET | `/api/v1/presets` | Built-in screens |
 | GET | `/api/v1/candles?pair=&interval=&limit=&end=` | Chart history, newest page cached for 3 s, older pages for 10 min |
 | POST | `/api/v1/screens` | Save a screen, returns it with its share `slug` |

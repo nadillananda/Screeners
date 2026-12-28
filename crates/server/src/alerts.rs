@@ -152,8 +152,8 @@ fn check(tracked: &mut [Tracked], snap: &Snapshot, now: Instant) -> Vec<(usize, 
     let prices: HashMap<&str, f64> = snap.rows.iter().map(|r| (r.id.as_str(), r.price)).collect();
     let mut out = Vec::new();
     for (i, t) in tracked.iter_mut().enumerate() {
-        let current: HashSet<String> =
-            t.alert.screen.filter(&snap.rows).map(|r| r.id.clone()).collect();
+        let rows = if t.alert.screen.group_by_coin { &snap.by_coin } else { &snap.rows };
+        let current: HashSet<String> = t.alert.screen.filter(rows).map(|r| r.id.clone()).collect();
         let Some(last) = t.last.replace(current.clone()) else { continue };
         let mut changes: Vec<(String, AlertKind)> = Vec::new();
         if t.alert.on_enter {
@@ -309,6 +309,10 @@ mod tests {
             ema200_1d_dist_pct: None,
             buy_share_1h: None,
             buy_share_24h: None,
+            market_cap: None,
+            market_cap_rank: None,
+            markets: None,
+            price_gap_pct: None,
             stale: false,
             updated_at: 0,
         }

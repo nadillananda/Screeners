@@ -3,7 +3,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use screeners_core::{
-    Candle, Exchange, Interval, MarketEvent, MarketSummary, Pair, Row, summarize,
+    Candle, CoinInfo, Exchange, FearGreed, GlobalNumbers, Interval, MarketEvent, MarketSummary,
+    Pair, Row, by_coin, summarize,
 };
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior};
@@ -79,6 +80,12 @@ pub struct Snapshot {
     /// The rows of snapshot `seq - 1`. A client that saw that one gets only
     /// what changed since; shared, so no client keeps its own copy.
     pub prev: Option<Arc<Rows>>,
+    /// One row per coin (see `screeners_core::by_coin`), for screens that
+    /// ask for it, built once here for every client.
+    pub by_coin: Arc<Rows>,
+    pub prev_by_coin: Option<Arc<Rows>>,
+    /// Market cap and supply by coin symbol, from the last coin list.
+    pub coin_info: Arc<HashMap<String, CoinInfo>>,
     /// Exchanges whose feed is currently connected.
     pub connected: Vec<Exchange>,
     /// Every listed pair by id, including ones without a ticker yet. Shared
@@ -96,6 +103,10 @@ pub struct Engine {
     dirty: bool,
     started: Instant,
     last_rows: Option<Arc<Rows>>,
+    last_by_coin: Option<Arc<Rows>>,
+    coin_info: Arc<HashMap<String, CoinInfo>>,
+    global: Option<GlobalNumbers>,
+    fear_greed: Option<FearGreed>,
     tx: watch::Sender<Arc<Snapshot>>,
     sink: Option<mpsc::Sender<StoredCandle>>,
 }
@@ -112,6 +123,10 @@ impl Engine {
             dirty: false,
             started: Instant::now(),
             last_rows: None,
+            last_by_coin: None,
+            coin_info: Arc::default(),
+            global: None,
+            fear_greed: None,
             tx,
             sink: None,
         };
@@ -177,6 +192,12 @@ impl Engine {
                     state.on_backfill(interval, &candles);
                 }
             }
+            MarketEvent::Coins(list) => {
+                self.coin_info =
+                    Arc::new(list.into_iter().map(|c| (c.symbol.clone(), c)).collect());
+            }
+            MarketEvent::Global(numbers) => self.global = Some(numbers),
+            MarketEvent::FearGreed(index) => self.fear_greed = Some(index),
             MarketEvent::Status { exchange, connected } => {
                 self.connected.retain(|e| *e != exchange);
                 if connected {
@@ -193,8 +214,11 @@ impl Engine {
             return;
         }
         let now = now_millis();
-        let rows: Vec<Row> =
-            self.pairs.values().filter_map(|p| p.row(&self.connected, now)).collect();
+        let rows: Vec<Row> = self
+            .pairs
+            .values()
+            .filter_map(|p| p.row(&self.connected, now, &self.coin_info))
+            .collect();
         if self.seq == 0 && rows.is_empty() && self.started.elapsed() < FIRST_ROWS_WAIT {
             // Still dirty, so the next tick tries again.
             return;
@@ -205,13 +229,25 @@ impl Engine {
         if let Some(prev) = &self.last_rows {
             stamp_changes(&mut rows, prev, now);
         }
+        let mut grouped = by_coin(&rows);
+        if let Some(prev) = &self.last_by_coin {
+            stamp_changes(&mut grouped, prev, now);
+        }
         let rows = Arc::new(Rows::new(rows));
         let prev = self.last_rows.replace(Arc::clone(&rows));
+        let grouped = Arc::new(Rows::new(grouped));
+        let prev_by_coin = self.last_by_coin.replace(Arc::clone(&grouped));
+        let mut summary = summarize(&rows);
+        summary.global.clone_from(&self.global);
+        summary.fear_greed.clone_from(&self.fear_greed);
         let snapshot = Snapshot {
             seq: self.seq,
-            summary: summarize(&rows),
+            summary,
             rows,
             prev,
+            by_coin: grouped,
+            prev_by_coin,
+            coin_info: Arc::clone(&self.coin_info),
             connected: self.connected.clone(),
             pairs: Arc::clone(&self.directory),
         };
@@ -321,6 +357,10 @@ mod tests {
             ema200_1d_dist_pct: None,
             buy_share_1h: None,
             buy_share_24h: None,
+            market_cap: None,
+            market_cap_rank: None,
+            markets: None,
+            price_gap_pct: None,
             stale: false,
             updated_at,
         };

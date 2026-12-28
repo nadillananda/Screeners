@@ -104,9 +104,47 @@
   transform: translate(-50%, 0);
 }
 
+.nav {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.nav a {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.nav a:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.nav a[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
 @media (max-width: 760px) {
   .top {
-    padding: 0 var(--space-3);
+    flex-wrap: wrap;
+    height: auto;
+    padding: var(--space-2) var(--space-3) 0;
+    row-gap: 0;
+  }
+
+  /* The pages get their own row under the logo and buttons. */
+  .nav {
+    order: 3;
+    flex-basis: 100%;
+    padding-bottom: var(--space-1);
+    overflow-x: auto;
   }
 
   .hideSmall {

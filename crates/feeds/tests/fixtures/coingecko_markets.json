@@ -1,0 +1,7 @@
+[
+  {"id":"bitcoin","symbol":"btc","name":"Bitcoin","current_price":49326,"market_cap":992683554252,"market_cap_rank":1,"circulating_supply":20124390.625,"total_supply":20124390.625,"max_supply":21000000.0,"price_change_percentage_24h":-1.30099},
+  {"id":"ethereum","symbol":"eth","name":"Ethereum","current_price":1577.5,"market_cap":190000000000,"market_cap_rank":2,"circulating_supply":120500000.0,"total_supply":120500000.0,"max_supply":null},
+  {"id":"big-u","symbol":"u","name":"Big U Example","current_price":1.0,"market_cap":2400000000,"market_cap_rank":40,"circulating_supply":2400000000.0,"total_supply":2400000000.0,"max_supply":null},
+  {"id":"small-u","symbol":"u","name":"Small U Example","current_price":0.01,"market_cap":3000000,"market_cap_rank":950,"circulating_supply":300000000.0,"total_supply":null,"max_supply":null},
+  {"id":"no-cap","symbol":"nocap","name":"No Cap","current_price":0.5,"market_cap":null,"market_cap_rank":null,"circulating_supply":null,"total_supply":null,"max_supply":null}
+]

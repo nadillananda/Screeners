@@ -27,6 +27,10 @@ search?: string, sort: Sort, limit: number,
  */
 hide_stables: boolean, 
 /**
+ * One row per coin instead of one per pair (see [`crate::by_coin`]).
+ */
+group_by_coin: boolean, 
+/**
  * Optional fields to send with each row, usually the columns on screen.
  * Empty sends all of them. Identity, price, 24h change and 24h volume
  * always go out.

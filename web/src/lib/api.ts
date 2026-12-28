@@ -1,6 +1,8 @@
 import type { CreationOptionsJSON, RequestOptionsJSON } from './passkeys'
 import type { Candle } from './protocol/Candle'
+import type { CoinInfo } from './protocol/CoinInfo'
 import type { Interval } from './protocol/Interval'
+import type { Row } from './protocol/Row'
 import type { Screen } from './protocol/Screen'
 
 export interface Preset {
@@ -130,6 +132,16 @@ export function fetchCandles(
 
 export function saveScreen(name: string, screen: Screen, layout?: unknown): Promise<SavedScreen> {
   return request('POST', '/api/v1/screens', { name, screen, layout })
+}
+
+export interface CoinDetails {
+  coin: CoinInfo | null
+  markets: Row[]
+}
+
+/** What CoinGecko says about a coin, and every tracked pair of it. */
+export function fetchCoin(base: string, signal?: AbortSignal): Promise<CoinDetails> {
+  return request('GET', `/api/v1/coins/${enc(base)}`, undefined, signal)
 }
 
 export function fetchScreen(slug: string, signal?: AbortSignal): Promise<SavedScreen> {

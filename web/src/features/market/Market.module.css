@@ -1,0 +1,255 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.control {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.controlLabel {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.note,
+.summary {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Treemap */
+.map {
+  position: relative;
+  flex: 1;
+  min-height: 420px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.empty {
+  padding: var(--space-6);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.tile {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 1px;
+}
+
+.sym {
+  font-weight: 700;
+}
+
+/* RSI map */
+.scatter {
+  min-height: 380px;
+}
+
+.band[data-tone="hot"] {
+  fill: color-mix(in srgb, var(--down) 16%, transparent);
+}
+
+.band[data-tone="warm"] {
+  fill: color-mix(in srgb, var(--down) 7%, transparent);
+}
+
+.band[data-tone="flat"] {
+  fill: transparent;
+}
+
+.band[data-tone="cool"] {
+  fill: color-mix(in srgb, var(--up) 7%, transparent);
+}
+
+.band[data-tone="cold"] {
+  fill: color-mix(in srgb, var(--up) 16%, transparent);
+}
+
+.gridLine {
+  stroke: var(--border);
+  stroke-dasharray: 3 3;
+}
+
+.axis,
+.dotLabel {
+  fill: var(--text-muted);
+  font-size: 10px;
+}
+
+.dot {
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+
+.dot[data-tone="hot"],
+.dot[data-tone="warm"] {
+  fill: var(--down);
+}
+
+.dot[data-tone="flat"] {
+  fill: var(--text-muted);
+}
+
+.dot[data-tone="cool"],
+.dot[data-tone="cold"] {
+  fill: var(--up);
+}
+
+a:focus-visible .dot {
+  stroke: var(--focus);
+  stroke-width: 3;
+}
+
+.zoneTag {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.zoneTag[data-tone="hot"],
+.rsiTable td[data-tone="hot"] {
+  background: color-mix(in srgb, var(--down) 22%, transparent);
+}
+
+.zoneTag[data-tone="warm"],
+.rsiTable td[data-tone="warm"] {
+  background: color-mix(in srgb, var(--down) 10%, transparent);
+}
+
+.zoneTag[data-tone="cool"],
+.rsiTable td[data-tone="cool"] {
+  background: color-mix(in srgb, var(--up) 10%, transparent);
+}
+
+.zoneTag[data-tone="cold"],
+.rsiTable td[data-tone="cold"] {
+  background: color-mix(in srgb, var(--up) 22%, transparent);
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.rsiTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.rsiTable th,
+.rsiTable td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.rsiTable th:first-child {
+  text-align: left;
+}
+
+.rsiTable thead button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.rsiTable a {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.rsiTable a:hover {
+  text-decoration: underline;
+}
+
+.tileButton {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text);
+  font: inherit;
+  font-size: inherit;
+  line-height: 1.1;
+  cursor: pointer;
+}
+
+.tileButton[data-dir="up"] {
+  background: color-mix(in srgb, var(--up) var(--mix), var(--bg-raised));
+}
+
+.tileButton[data-dir="down"] {
+  background: color-mix(in srgb, var(--down) var(--mix), var(--bg-raised));
+}
+
+.tileButton:hover {
+  outline: 2px solid var(--text-muted);
+  outline-offset: -2px;
+}
+
+.tileButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+@media (max-width: 760px) {
+  .page {
+    padding: var(--space-2);
+  }
+
+  .map {
+    min-height: 70vh;
+  }
+}

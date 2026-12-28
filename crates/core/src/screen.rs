@@ -58,6 +58,15 @@ pub struct Row {
     pub buy_share_1h: Option<f64>,
     /// Share of the last 24 hours' volume where the buyer took the ask, percent.
     pub buy_share_24h: Option<f64>,
+    /// Market cap of the coin in US dollars (CoinGecko), when known.
+    pub market_cap: Option<f64>,
+    /// The coin's rank by market cap.
+    pub market_cap_rank: Option<u32>,
+    /// On a one-row-per-coin screen: how many pairs this row stands for.
+    pub markets: Option<u16>,
+    /// On a one-row-per-coin screen: the gap between the highest and lowest
+    /// price among the coin's dollar pairs, percent of the lowest.
+    pub price_gap_pct: Option<f64>,
     /// True while this row's exchange feed is disconnected. The values are
     /// the last ones received before the drop.
     pub stale: bool,
@@ -88,6 +97,9 @@ impl Row {
             Field::Ema200D1DistPct => self.ema200_1d_dist_pct,
             Field::BuyShare1h => self.buy_share_1h,
             Field::BuyShare24h => self.buy_share_24h,
+            Field::MarketCap => self.market_cap,
+            Field::MarketCapRank => self.market_cap_rank.map(f64::from),
+            Field::PriceGapPct => self.price_gap_pct,
         }
     }
 }
@@ -129,6 +141,9 @@ pub enum Field {
     BuyShare1h,
     #[serde(rename = "buy_share_24h")]
     BuyShare24h,
+    MarketCap,
+    MarketCapRank,
+    PriceGapPct,
 }
 
 impl Field {
@@ -224,6 +239,9 @@ pub struct Screen {
     /// token (see [`STABLE_BASES`]).
     #[serde(default)]
     pub hide_stables: bool,
+    /// One row per coin instead of one per pair (see [`crate::by_coin`]).
+    #[serde(default)]
+    pub group_by_coin: bool,
     /// Optional fields to send with each row, usually the columns on screen.
     /// Empty sends all of them. Identity, price, 24h change and 24h volume
     /// always go out.
@@ -243,6 +261,7 @@ impl Default for Screen {
             sort: Sort { field: Field::QuoteVolume24h, dir: SortDir::Desc },
             limit: 100,
             hide_stables: false,
+            group_by_coin: false,
             columns: Vec::new(),
         }
     }
@@ -513,6 +532,10 @@ mod tests {
             ema200_1d_dist_pct: None,
             buy_share_1h: None,
             buy_share_24h: None,
+            market_cap: None,
+            market_cap_rank: None,
+            markets: None,
+            price_gap_pct: None,
             stale: false,
             updated_at: 0,
         }

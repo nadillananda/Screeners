@@ -15,9 +15,10 @@ export function useScreenerStream(): void {
       stream.on('error', (e) => store.setError(e.message)),
       stream.on('summary', (e) => store.setSummary(e.summary)),
     ]
-    stream.subscribe(store.screen)
+    stream.subscribe(store.pageScreen ?? store.screen)
     const unsubscribe = useScreenerStore.subscribe((next, prev) => {
-      if (next.screen !== prev.screen) stream.subscribe(next.screen)
+      const now = next.pageScreen ?? next.screen
+      if (now !== (prev.pageScreen ?? prev.screen)) stream.subscribe(now)
     })
     return () => {
       unsubscribe()

@@ -71,7 +71,12 @@ server ──► engine ──► core
    plus the previous snapshot's rows) and publishes `Arc<Snapshot>` through
    a `tokio::sync::watch` channel.
    Rows whose exchange feed is down keep their last values and carry
-   `stale: true`.
+   `stale: true`. The same snapshot also holds one row per coin (pairs that
+   share a base asset, merged), built once here for screens that ask for
+   it. Market cap and global numbers arrive as events from the CoinGecko
+   and alternative.me tasks (ADR 0018), the same way feeds send prices. The
+   last good numbers are saved in the database and sent to the engine at
+   start, so a restart does not wait on those sources.
 3. **Server.** Each WebSocket client gets its own task holding a
    `ScreenView`. When a new snapshot arrives, the view filters, sorts and
    limits the rows for that client's screen, compares them with what the

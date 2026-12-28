@@ -4,6 +4,7 @@
 //! here is plain data and math so it can be unit tested quickly and compiled
 //! to WebAssembly later.
 
+pub mod coins;
 pub mod indicators;
 pub mod market;
 pub mod patch;
@@ -11,7 +12,11 @@ pub mod protocol;
 pub mod screen;
 pub mod summary;
 
-pub use market::{Candle, Exchange, Interval, MarketEvent, Pair, Ticker, decimals_from_tick};
+pub use coins::by_coin;
+pub use market::{
+    Candle, CoinInfo, Exchange, FearGreed, GlobalNumbers, Interval, MarketEvent, Pair, Ticker,
+    coin_for, decimals_from_tick,
+};
 pub use patch::{FieldSet, RowPatch};
 pub use protocol::{
     AlertEvent, AlertKind, CandleStream, ClientMessage, ErrorCode, MAX_CANDLE_STREAMS,

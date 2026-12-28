@@ -16,7 +16,7 @@ import { ScreenerTable } from '../features/screener/ScreenerTable'
 import { useScreenerStore } from '../features/screener/store'
 import { useScreenerStream } from '../features/screener/useScreenerStream'
 import { fetchPresets, fetchScreen, type Preset } from '../lib/api'
-import { navigate, useRoute } from '../lib/router'
+import { hrefFor, navigate, useRoute, type View } from '../lib/router'
 import { load, save } from '../lib/storage'
 import { stream } from '../lib/stream'
 import { applyTheme, initialTheme, type ThemeChoice } from '../lib/theme'
@@ -27,6 +27,17 @@ import styles from './App.module.css'
 const ChartPage = lazy(() =>
   import('../features/chart/ChartPage').then((m) => ({ default: m.ChartPage })),
 )
+const MarketHeatmap = lazy(() =>
+  import('../features/market/MarketHeatmap').then((m) => ({ default: m.MarketHeatmap })),
+)
+const RsiMap = lazy(() => import('../features/market/RsiMap').then((m) => ({ default: m.RsiMap })))
+
+/** Pages in the header, besides charts. */
+const PAGES: { view: View | null; label: string }[] = [
+  { view: null, label: 'Screener' },
+  { view: 'heatmap', label: 'Heatmap' },
+  { view: 'rsi', label: 'RSI map' },
+]
 
 const PALETTE_KEY = 'screeners.palette'
 
@@ -119,6 +130,21 @@ export function App() {
         >
           <Logo height={26} />
         </a>
+        <nav className={styles.nav} aria-label="Pages">
+          {PAGES.map((p) => (
+            <a
+              key={p.label}
+              href={hrefFor({ view: p.view })}
+              aria-current={!route.chart && route.view === p.view ? 'page' : undefined}
+              onClick={(e) => {
+                e.preventDefault()
+                navigate({ view: p.view })
+              }}
+            >
+              {p.label}
+            </a>
+          ))}
+        </nav>
         <div className={styles.topRight}>
           <StatusPill />
           <PaletteToggle />
@@ -134,6 +160,12 @@ export function App() {
             <ChartPage key={route.chart} pairId={route.chart} tf={route.tf} />
           </Suspense>
         </main>
+      ) : route.view ? (
+        <main className={styles.main}>
+          <Suspense fallback={<p className={styles.loading}>Loading…</p>}>
+            {route.view === 'heatmap' ? <MarketHeatmap /> : <RsiMap />}
+          </Suspense>
+        </main>
       ) : (
         <>
           <h1 className="visually-hidden">Crypto screener</h1>
@@ -144,7 +176,21 @@ export function App() {
             <ScreenerTable />
           </main>
           <footer className={styles.foot}>
-            <span>Market data from public exchange APIs. Not financial advice.</span>
+            <span>
+              Market data from public exchange APIs. Market cap from{' '}
+              <a href="https://www.coingecko.com" rel="noreferrer" target="_blank">
+                CoinGecko
+              </a>
+              , Fear &amp; Greed from{' '}
+              <a
+                href="https://alternative.me/crypto/fear-and-greed-index/"
+                rel="noreferrer"
+                target="_blank"
+              >
+                alternative.me
+              </a>
+              . Not financial advice.
+            </span>
             <a href="https://github.com/nadillananda/Screeners" rel="noreferrer" target="_blank">
               Source on GitHub
             </a>

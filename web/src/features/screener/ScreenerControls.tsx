@@ -16,8 +16,10 @@ import {
   groupColumns,
   OPTIONAL_COLUMNS,
 } from './columnMeta'
+import { downloadText, toCsv } from './csv'
 import { describeCondition, FIELDS, MAX_CONDITIONS, makeRule, OPS, type Op } from './fields'
 import { isDefaultLayout, orderedIds } from './layout'
+import { ScreenerShortcuts } from './ScreenerShortcuts'
 import { DEFAULT_LAYOUT, useScreenerStore } from './store'
 
 const TABS: readonly { label: string; quotes: string[]; title: string }[] = [
@@ -42,6 +44,7 @@ export function ScreenerControls({
   const applyPreset = useScreenerStore((s) => s.applyPreset)
   const setQuotes = useScreenerStore((s) => s.setQuotes)
   const setHideStables = useScreenerStore((s) => s.setHideStables)
+  const setGroupByCoin = useScreenerStore((s) => s.setGroupByCoin)
   const setView = useScreenerStore((s) => s.setView)
   const removeCondition = useScreenerStore((s) => s.removeCondition)
   const clearConditions = useScreenerStore((s) => s.clearConditions)
@@ -49,6 +52,28 @@ export function ScreenerControls({
   const openAccount = useAccountStore((s) => s.open)
   const [adding, setAdding] = useState(false)
   const [alerting, setAlerting] = useState(false)
+  const [shortcuts, setShortcuts] = useState(false)
+
+  // "?" lists the shortcuts, as on the chart.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement | null)?.closest('input, select, textarea')
+      if (e.key === '?' && !typing && !document.querySelector('[role=dialog]')) {
+        e.preventDefault()
+        setShortcuts(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const exportCsv = () => {
+    const { rows, layout } = useScreenerStore.getState()
+    const ids = orderedIds(ALL_COLUMN_IDS, layout).filter((id) => !layout.hidden.includes(id))
+    const stamp = new Date().toISOString().slice(0, 16).replace(':', '')
+    downloadText(toCsv(rows, ids), `screeners-${stamp}.csv`)
+    onToast(`Saved ${rows.length} rows as CSV.`)
+  }
   const quoteKey = base.quotes.join(',')
   const screenName = () =>
     sharedName ?? presets.find((p) => p.slug === activePreset)?.name ?? 'Custom screen'
@@ -133,6 +158,18 @@ export function ScreenerControls({
           </span>
           Hide stables
         </button>
+        <button
+          type="button"
+          className={ui.button}
+          aria-pressed={base.group_by_coin}
+          title="Merge pairs of the same coin into one row: the busiest pair's numbers, the volume of all its pairs, and the gap between their prices"
+          onClick={() => setGroupByCoin(!base.group_by_coin)}
+        >
+          <span className={styles.check} aria-hidden="true">
+            {base.group_by_coin ? '✓' : ''}
+          </span>
+          One row per coin
+        </button>
 
         <SearchBox />
         <ExchangeMenu />
@@ -152,6 +189,16 @@ export function ScreenerControls({
           )}
         </button>
         <ColumnsMenu />
+        <button
+          type="button"
+          className={ui.button}
+          aria-label="Download CSV"
+          title="Save the rows on screen as a CSV file"
+          onClick={exportCsv}
+        >
+          {icons.download}
+          <span className={styles.hideSmall}>CSV</span>
+        </button>
         <button
           type="button"
           className={ui.button}
@@ -178,6 +225,7 @@ export function ScreenerControls({
       {alerting && (
         <CreateAlertDialog defaultName={screenName()} onClose={() => setAlerting(false)} />
       )}
+      {shortcuts && <ScreenerShortcuts onClose={() => setShortcuts(false)} />}
 
       {(base.conditions.length > 0 || adding) && (
         <div className={styles.row}>
@@ -329,6 +377,7 @@ function ColumnsMenu() {
   const moveColumn = useScreenerStore((s) => s.moveColumn)
   const resetColumns = useScreenerStore((s) => s.resetColumns)
   const setColumnsHidden = useScreenerStore((s) => s.setColumnsHidden)
+  const setCompact = useScreenerStore((s) => s.setCompact)
   const ids = orderedIds(ALL_COLUMN_IDS, layout).filter((id) => OPTIONAL_COLUMNS.includes(id))
 
   // Moving re-orders the list, which can drop focus; put it back.
@@ -381,6 +430,20 @@ function ColumnsMenu() {
               </button>
             )
           })}
+          <p className={styles.menuHeading}>Display</p>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={layout.density === 'compact'}
+            className={ui.menuItem}
+            title="Shorter rows, so more fit on screen"
+            onClick={() => setCompact(layout.density !== 'compact')}
+          >
+            <span className={styles.check} aria-hidden="true">
+              {layout.density === 'compact' ? '✓' : ''}
+            </span>
+            Compact rows
+          </button>
           <p className={styles.menuHeading}>Columns</p>
           <p className={styles.menuNote}>
             Drag a header to move it, or its edge to resize. Alt + arrow keys move the focused

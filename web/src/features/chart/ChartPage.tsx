@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { icons } from '../../components/icons'
 import ui from '../../components/ui.module.css'
+import { fetchCoin } from '../../lib/api'
 import { exchangeName } from '../../lib/exchanges'
-import { formatPct, formatPrice, formatVolume, splitPair } from '../../lib/format'
+import { formatPct, formatPrice, formatUsd, formatVolume, splitPair } from '../../lib/format'
+import type { CoinInfo } from '../../lib/protocol/CoinInfo'
 import type { Exchange } from '../../lib/protocol/Exchange'
 import type { Interval } from '../../lib/protocol/Interval'
 import type { Row } from '../../lib/protocol/Row'
@@ -100,6 +102,17 @@ export function ChartPage({ pairId, tf }: Props) {
 
   const onEditText = useCallback((drawing: Drawing, at: Pt) => setNote({ drawing, at }), [])
   const { ctrl, status, interaction } = useChart(box, pairId, interval, onEditText, reload)
+
+  // Market cap and supply for the header; refreshed with the coin.
+  const [coin, setCoin] = useState<CoinInfo | null>(null)
+  useEffect(() => {
+    const ac = new AbortController()
+    setCoin(null)
+    fetchCoin(base, ac.signal)
+      .then((d) => setCoin(d.coin))
+      .catch(() => {})
+    return () => ac.abort()
+  }, [base])
 
   // The other charts' crosshairs follow the main chart's.
   useEffect(() => {
@@ -206,6 +219,7 @@ export function ChartPage({ pairId, tf }: Props) {
       sort: { field: 'price', dir: 'desc' },
       limit: 10,
       hide_stables: false,
+      group_by_coin: false,
       columns: [],
     }
     try {
@@ -374,9 +388,37 @@ export function ChartPage({ pairId, tf }: Props) {
               <dd>{formatVolume(row.quote_volume_24h)}</dd>
             </div>
             <div className={styles.hideSmall}>
-              <dt>RSI 14</dt>
+              <dt>RSI 1h</dt>
               <dd>{row.rsi14 == null ? '–' : row.rsi14.toFixed(1)}</dd>
             </div>
+            {coin && (
+              <>
+                <div className={styles.hideSmall} title="Market cap and rank from CoinGecko">
+                  <dt>Market cap</dt>
+                  <dd>
+                    {formatUsd(coin.market_cap)} <span className={styles.muted}>#{coin.rank}</span>
+                  </dd>
+                </div>
+                {coin.circulating_supply != null && (
+                  <div
+                    className={styles.hideSmall}
+                    title={
+                      coin.max_supply != null
+                        ? `Circulating supply out of a maximum of ${formatVolume(coin.max_supply)}`
+                        : 'Circulating supply'
+                    }
+                  >
+                    <dt>Supply</dt>
+                    <dd>
+                      {formatVolume(coin.circulating_supply)}
+                      {coin.max_supply != null && (
+                        <span className={styles.muted}> / {formatVolume(coin.max_supply)}</span>
+                      )}
+                    </dd>
+                  </div>
+                )}
+              </>
+            )}
             {row.stale && (
               <div>
                 <dd className={styles.staleTag}>Feed paused</dd>

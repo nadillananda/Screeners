@@ -5,6 +5,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type PointerEvent,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -23,6 +24,7 @@ const isPinned = (id: string) => (PINNED as readonly string[]).includes(id)
 const byId = new Map(columns.map((c) => [String(c.id), c]))
 
 const ROW_HEIGHT = 34
+const COMPACT_ROW_HEIGHT = 26
 const getRowId = (row: Row) => row.id
 
 export function ScreenerTable() {
@@ -93,15 +95,19 @@ export function ScreenerTable() {
     setDrop(null)
   }
 
+  const rowHeight = layout.density === 'compact' ? COMPACT_ROW_HEIGHT : ROW_HEIGHT
   const virtualizer = useVirtualizer({
     count: modelRows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     getItemKey: (index) => modelRows[index]?.id ?? index,
     overscan: 10,
     // The sticky header sits above the first row inside the scroller.
     scrollMargin: ROW_HEIGHT,
   })
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure only when the row height changes
+  useEffect(() => virtualizer.measure(), [rowHeight])
 
   const focusRow = (index: number) => {
     const clamped = Math.max(0, Math.min(modelRows.length - 1, index))
@@ -133,7 +139,12 @@ export function ScreenerTable() {
         : 'No coins match this screen right now. Try removing a filter.'
 
   return (
-    <div ref={scrollRef} className={styles.scroller} data-paused={loaded && !fresh}>
+    <div
+      ref={scrollRef}
+      className={styles.scroller}
+      data-paused={loaded && !fresh}
+      data-density={layout.density ?? 'comfortable'}
+    >
       <table
         aria-label="Screener results. Press Enter on a row to open its chart."
         aria-rowcount={modelRows.length + 1}

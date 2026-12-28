@@ -21,6 +21,9 @@ export const FIELDS: readonly FieldInfo[] = [
   { field: 'rel_volume', label: 'Relative volume' },
   { field: 'buy_share_1h', label: 'Buy share 1h %' },
   { field: 'buy_share_24h', label: 'Buy share 24h %' },
+  { field: 'market_cap', label: 'Market cap' },
+  { field: 'market_cap_rank', label: 'Market cap rank' },
+  { field: 'price_gap_pct', label: 'Price gap %' },
   { field: 'rsi14_15m', label: 'RSI 15m' },
   { field: 'rsi14', label: 'RSI 1h' },
   { field: 'rsi14_4h', label: 'RSI 4h' },
@@ -52,12 +55,21 @@ export const OPS: readonly { op: Op; label: string }[] = [
   { op: 'between', label: 'between' },
 ]
 
+const SUFFIX: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 }
+
+/** A number as people type it: `30`, `-2.5`, `1.5M`, `2B`, `1e9`. */
+export function parseAmount(text: string): number {
+  const m = /^\s*(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([kmbt])?\s*$/i.exec(text)
+  if (!m) return Number.NaN
+  return Number(m[1]) * (m[2] ? (SUFFIX[m[2].toLowerCase()] ?? 1) : 1)
+}
+
 /** Builds a rule from form input, or returns null if the input is not usable. */
 export function makeRule(op: Op, a: string, b = ''): Rule | null {
-  const x = Number.parseFloat(a)
+  const x = parseAmount(a)
   if (!Number.isFinite(x)) return null
   if (op !== 'between') return { op, value: x }
-  const y = Number.parseFloat(b)
+  const y = parseAmount(b)
   if (!Number.isFinite(y)) return null
   return { op, min: Math.min(x, y), max: Math.max(x, y) }
 }
@@ -83,6 +95,7 @@ export const DEFAULT_SCREEN: Screen = {
   sort: { field: 'change_24h_pct', dir: 'desc' },
   limit: 100,
   hide_stables: true,
+  group_by_coin: false,
   columns: [],
 }
 

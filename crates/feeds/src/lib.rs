@@ -19,6 +19,7 @@ pub mod binance;
 pub mod bybit;
 pub mod coinbase;
 pub mod hub;
+pub mod info;
 pub mod kraken;
 pub mod okx;
 pub mod spot;
@@ -38,6 +39,9 @@ pub enum FeedError {
     /// The exchange answered with an error code in its own envelope.
     #[error("exchange error: {0}")]
     Api(String),
+    /// The source said to slow down (HTTP 429), maybe with how long to wait.
+    #[error("rate limited by the source")]
+    RateLimited(Option<Duration>),
     /// The engine dropped its receiver. Not an error, just time to stop.
     #[error("event channel closed")]
     Closed,

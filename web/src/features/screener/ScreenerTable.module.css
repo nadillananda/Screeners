@@ -307,3 +307,8 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+.scroller[data-density="compact"] .body .row {
+  height: 26px;
+  font-size: var(--text-sm);
+}

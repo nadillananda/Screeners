@@ -55,6 +55,11 @@ const fixed1 = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 1,
 })
 
+/** US dollars in short form, e.g. `$992.68B`. */
+export function formatUsd(value: number | null): string {
+  return value === null || !Number.isFinite(value) ? MISSING : `$${compact.format(value)}`
+}
+
 /** A share from 0 to 100, e.g. `52.3%`. */
 export function formatShare(value: number | null): string {
   return value === null || !Number.isFinite(value) ? MISSING : `${fixed1.format(value)}%`

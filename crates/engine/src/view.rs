@@ -31,12 +31,17 @@ impl ScreenView {
             return None;
         }
         let first = self.last_seq.is_none();
+        let (source, before) = if self.screen.group_by_coin {
+            (&snapshot.by_coin, &snapshot.prev_by_coin)
+        } else {
+            (&snapshot.rows, &snapshot.prev)
+        };
         // Having seen the snapshot just before this one, the client holds
         // exactly its version of each row, so a patch can carry only changes.
-        let prev = snapshot.prev.as_deref().filter(|_| self.last_seq == Some(snapshot.seq - 1));
+        let prev = before.as_deref().filter(|_| self.last_seq == Some(snapshot.seq - 1));
         self.last_seq = Some(snapshot.seq);
 
-        let (total, rows) = self.screen.apply(&snapshot.rows);
+        let (total, rows) = self.screen.apply(source);
         let total = u32::try_from(total).unwrap_or(u32::MAX);
         let order: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
 
@@ -112,6 +117,10 @@ mod tests {
             ema200_1d_dist_pct: None,
             buy_share_1h: None,
             buy_share_24h: None,
+            market_cap: None,
+            market_cap_rank: None,
+            markets: None,
+            price_gap_pct: None,
             stale: false,
             updated_at,
         }
