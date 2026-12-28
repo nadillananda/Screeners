@@ -378,8 +378,8 @@ Each choice below has an Architecture Decision Record in `docs/adr/`.
    one runner, an adapter            one task owns state,                        │
    per exchange, shared              updates indicators,                         ▼
    candle hub, backoff               publishes every 250 ms          screeners-server (Axum)
-                                     closed 1m candles ──┐           ├─ /ws  one task per client:
-                                                         ▼           │        filter, sort, send diff,
+                                     closed 1m candles ──┐           ├─ /ws  one task per client,
+                                                         ▼           │        diffs shared per screen,
  PostgreSQL + TimescaleDB ◄─── screeners-store ◄─── candle writer    │        push the user's alerts
    users, passkeys, sessions,     sqlx, migrations ◄─────────────────┤─ /api/v1  REST: screens, candles,
    screens, synced data,                                             │           auth, account, alerts

@@ -12,7 +12,8 @@ filtered and sorted slice of it.
 - One engine task owns all live state and publishes an immutable
   `Arc<Snapshot>` every 250 ms through a `tokio::sync::watch` channel.
 - Each client task filters the latest snapshot for its own screen and sends
-  only what changed since its last message.
+  only what changed since its last message. (Since ADR 0022 that work is
+  shared by clients on the same screen.)
 - Frames are MessagePack maps. JSON text frames are accepted in debug builds
   so you can poke the server with `websocat`.
 

@@ -14,6 +14,7 @@ mod outbound;
 mod outside;
 mod push;
 mod routes;
+mod shared_views;
 mod telemetry;
 mod webhooks;
 mod writer;

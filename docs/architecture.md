@@ -88,13 +88,15 @@ server ──► engine ──► core
    counts, bytes sent and its own share of the delay, and serves them as
    Prometheus text on `METRICS_ADDR` (port 9100 in Compose, bound to
    127.0.0.1 and never routed by Caddy).
-3. **Server.** Each WebSocket client gets its own task holding a
-   `ScreenView`. When a new snapshot arrives, the view filters, sorts and
-   limits the rows for that client's screen, compares them with what the
-   client already has, and sends either a full `snapshot` or a `delta`
-   (changed rows, removed ids, and the new order only if it changed). Rows
-   go out as patches: only the columns the client shows, and in a delta
-   only the values that changed (ADR 0020).
+3. **Server.** Each WebSocket client gets its own task. When a new
+   snapshot arrives, the rows for the client's screen are filtered, sorted
+   and limited, compared with what the client already has, and sent as
+   either a full `snapshot` or a `delta` (changed rows, removed ids, and
+   the new order only if it changed). Rows go out as patches: only the
+   columns the client shows, and in a delta only the values that changed
+   (ADR 0020). Clients on the same screen share that work: each update is
+   built and encoded once per screen and snapshot, and the same bytes go to
+   every client at that snapshot (ADR 0022).
    A client can also watch one pair's order book and trades. The server
    keeps one upstream connection per watched pair (Binance's partial book
    and aggregated trade streams), shared by every viewer and closed 30
