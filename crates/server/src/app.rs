@@ -55,6 +55,8 @@ pub struct AppState {
     /// Funding, open interest, long/short and liquidations. `None` with
     /// `FUTURES=off`.
     pub futures: Option<watch::Receiver<Arc<FuturesBoard>>>,
+    /// Screen updates computed once per distinct screen.
+    pub shared_views: Arc<crate::shared_views::SharedViews>,
     pub email_limiter: Arc<EmailLimiter>,
     pub api_limiter: Arc<RateLimiter>,
     pub auth_limiter: Arc<RateLimiter>,
@@ -86,6 +88,7 @@ impl AppState {
             mailer,
             depth,
             futures,
+            shared_views: Arc::default(),
             email_limiter: Arc::new(EmailLimiter::default()),
             auth_limiter: Arc::new(RateLimiter::new(AUTH_PER_MINUTE, Duration::from_secs(60))),
             api_limiter: Arc::new(RateLimiter::new(

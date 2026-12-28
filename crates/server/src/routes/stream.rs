@@ -23,7 +23,7 @@ use screeners_core::{
     CandleStream, ClientMessage, ErrorCode, Exchange, MAX_CANDLE_STREAMS, MarketSummary, OrderBook,
     ServerMessage, TradePrint,
 };
-use screeners_engine::{ScreenView, Snapshot};
+use screeners_engine::Snapshot;
 use screeners_feeds::depth::{DepthEvent, DepthHub, DepthWatch};
 use screeners_feeds::hub::{HubEvent, KlineWatch};
 use tokio::sync::broadcast::error::RecvError;
@@ -36,8 +36,10 @@ use crate::app::AppState;
 use crate::auth::MaybeUser;
 use crate::candles::Charts;
 use crate::net::{ConnGuard, client_ip, origin_allowed};
+use crate::shared_views::{Feed, Rendered, SharedViews};
 
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
+const SOCKET_BUFFER: usize = 16 * 1024;
 const KEEPALIVE: Duration = Duration::from_secs(20);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Client messages allowed per window before they get `rate_limited`.
@@ -65,14 +67,19 @@ pub async fn upgrade(
         return (StatusCode::TOO_MANY_REQUESTS, "too many connections").into_response();
     };
     let mut session = Session::new(state.snapshots.clone(), state.charts.clone());
+    session.shared = Arc::clone(&state.shared_views);
     session.depth_hub = state.depth.clone();
     // Alerts reach a tab only if it was signed in when it connected; the
     // client reconnects after signing in or out.
     if let (Some(user), Some(alerts)) = (user, &state.alerts) {
         session.alerts = Some((user.id, alerts.events.subscribe()));
     }
+    // Client messages are small and every send is flushed, so the 128 KiB
+    // default buffers would only cost memory with thousands of clients.
     ws.max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
+        .read_buffer_size(SOCKET_BUFFER)
+        .write_buffer_size(SOCKET_BUFFER)
         .on_upgrade(move |socket| run(socket, session, guard))
 }
 
@@ -96,7 +103,12 @@ struct Chart {
 struct Session {
     snapshots: watch::Receiver<Arc<Snapshot>>,
     charts: Option<Arc<Charts>>,
-    view: Option<ScreenView>,
+    /// Screen feeds shared by every client on the same screen.
+    shared: Arc<SharedViews>,
+    /// The client's screen feed and the last snapshot it was brought up to.
+    view: Option<(Arc<Feed>, Option<u64>)>,
+    /// The first screen after a subscribe, sent with the reply.
+    first: Option<Rendered>,
     /// Candle feeds for the charts and compare lines the client has open.
     open: Vec<Chart>,
     /// Version of each charted pair's row the client has: `updated_at` and
@@ -114,7 +126,9 @@ impl Session {
         Self {
             snapshots,
             charts,
+            shared: Arc::default(),
             view: None,
+            first: None,
             open: Vec::new(),
             sent_rows: HashMap::new(),
             summary: None,
@@ -202,6 +216,7 @@ impl Session {
             }],
             Some(ClientMessage::Unsubscribe) => {
                 self.view = None;
+                self.first = None;
                 vec![]
             }
             Some(ClientMessage::Subscribe { screen }) => {
@@ -209,10 +224,12 @@ impl Session {
                     return vec![error(ErrorCode::InvalidScreen, &err.to_string())];
                 }
                 let snap = self.snapshots.borrow_and_update().clone();
-                let mut fresh = ScreenView::new(screen);
-                let first = fresh.render(&snap);
-                self.view = Some(fresh);
-                first.into_iter().collect()
+                let feed = self.shared.feed(screen);
+                self.first = feed.render(None, &snap);
+                // Seq 0 is the placeholder from before the engine's first
+                // publish; the client gets its first screen with the next one.
+                self.view = Some((feed, (snap.seq > 0).then_some(snap.seq)));
+                vec![]
             }
             Some(ClientMessage::UnwatchCandles) => self.watch_set(Vec::new()).await,
             Some(ClientMessage::WatchDepth { pair_id, book, trades, min_quote }) => {
@@ -269,16 +286,26 @@ impl Session {
         out
     }
 
-    fn on_snapshot(&mut self, snap: &Snapshot) -> Vec<ServerMessage> {
+    fn on_snapshot(&mut self, snap: &Arc<Snapshot>) -> Vec<Out> {
         let mut out = Vec::new();
-        if let Some(msg) = self.view.as_mut().and_then(|v| v.render(snap)) {
-            out.push(msg);
+        if let Some((feed, seen)) = &mut self.view {
+            if let Some(update) = feed.render(*seen, snap) {
+                out.push(Out::Shared(update));
+            }
+            if snap.seq > 0 {
+                *seen = Some(snap.seq);
+            }
         }
-        out.extend(self.pair_rows(snap));
+        out.extend(self.pair_rows(snap).into_iter().map(Out::Msg));
         if let Some(msg) = self.summary(snap, false) {
-            out.push(msg);
+            out.push(Out::Msg(msg));
         }
         out
+    }
+
+    /// The first screen after a subscribe, if one is waiting.
+    fn take_first(&mut self) -> Option<Out> {
+        self.first.take().map(Out::Shared)
     }
 
     fn on_candle(&self, index: usize, event: HubEvent) -> Option<ServerMessage> {
@@ -324,6 +351,22 @@ impl Session {
     }
 }
 
+/// A message for one client, or an update shared with others on its screen.
+enum Out {
+    Msg(ServerMessage),
+    Shared(Rendered),
+}
+
+impl Out {
+    fn frame(self, json: bool) -> Option<Message> {
+        match self {
+            Out::Shared(r) if !json => Some(Message::Binary(r.bin)),
+            Out::Shared(r) => encode(&r.msg, true),
+            Out::Msg(msg) => encode(&msg, json),
+        }
+    }
+}
+
 /// Counts open sockets for the metrics while it lives.
 struct ClientCount;
 
@@ -350,14 +393,14 @@ async fn run(mut socket: WebSocket, mut session: Session, _guard: ConnGuard) {
     keepalive.reset();
 
     let first = session.snapshots.borrow().clone();
-    let mut outgoing: Vec<ServerMessage> = session.summary(&first, true).into_iter().collect();
+    let mut outgoing: Vec<Out> = session.summary(&first, true).into_iter().map(Out::Msg).collect();
     let _counted = ClientCount::new();
     // Set when `outgoing` was built from a snapshot, for the send-delay metric.
     let mut built_at: Option<std::time::Instant> = None;
 
     loop {
-        for msg in outgoing.drain(..) {
-            let Some(frame) = encode(&msg, json) else { continue };
+        for out in outgoing.drain(..) {
+            let Some(frame) = out.frame(json) else { continue };
             METRICS.sent(frame_len(&frame));
             if socket.send(frame).await.is_err() {
                 return;
@@ -387,9 +430,10 @@ async fn run(mut socket: WebSocket, mut session: Session, _guard: ConnGuard) {
                 }
                 window.1 += 1;
                 outgoing = if window.1 > MSG_LIMIT {
-                    vec![error(ErrorCode::RateLimited, "too many messages")]
+                    vec![Out::Msg(error(ErrorCode::RateLimited, "too many messages"))]
                 } else {
-                    session.on_client(parsed).await
+                    let replies = session.on_client(parsed).await;
+                    session.take_first().into_iter().chain(replies.into_iter().map(Out::Msg)).collect()
                 };
             }
             changed = session.snapshots.changed() => {
@@ -401,7 +445,7 @@ async fn run(mut socket: WebSocket, mut session: Session, _guard: ConnGuard) {
                 }
             }
             (index, event) = next_candle(&mut session.open) => match event {
-                Ok(event) => outgoing = session.on_candle(index, event).into_iter().collect(),
+                Ok(event) => outgoing = session.on_candle(index, event).into_iter().map(Out::Msg).collect(),
                 // A burst outran this client; the next update corrects the bar.
                 Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => {
@@ -411,11 +455,11 @@ async fn run(mut socket: WebSocket, mut session: Session, _guard: ConnGuard) {
                 }
             },
             event = next_alert(&mut session.alerts) => match event {
-                Some(alert) => outgoing = vec![ServerMessage::Alert { alert }],
+                Some(alert) => outgoing = vec![Out::Msg(ServerMessage::Alert { alert })],
                 None => session.alerts = None,
             },
             event = next_depth(&mut session.depth) => session.on_depth(event),
-            _ = depth_tick.tick() => outgoing = session.flush_depth(),
+            _ = depth_tick.tick() => outgoing = session.flush_depth().into_iter().map(Out::Msg).collect(),
             _ = keepalive.tick() => {
                 if last_seen.elapsed() > IDLE_TIMEOUT { break }
                 if socket.send(Message::Ping(Bytes::new())).await.is_err() { break }
