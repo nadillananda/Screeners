@@ -146,7 +146,12 @@ pub enum ServerMessage {
         code: ErrorCode,
         message: String,
     },
-    Pong,
+    /// Answers a ping with the server's clock (Unix milliseconds), so a
+    /// client can measure delay from the exchange (PRD 0.4 D2).
+    Pong {
+        #[ts(type = "number")]
+        now: i64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -216,7 +221,7 @@ mod tests {
 
     #[test]
     fn json_uses_type_tag() {
-        let json = serde_json::to_string(&ServerMessage::Pong).unwrap_or_default();
-        assert_eq!(json, r#"{"type":"pong"}"#);
+        let json = serde_json::to_string(&ServerMessage::Pong { now: 5 }).unwrap_or_default();
+        assert_eq!(json, r#"{"type":"pong","now":5}"#);
     }
 }

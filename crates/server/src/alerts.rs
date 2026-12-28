@@ -9,6 +9,8 @@
 //!   does not fire for every coin already in the screen.
 //! - A coin that re-enters within `COOLDOWN` is not reported again, which
 //!   keeps a coin hovering at a filter's edge from flooding the user.
+//! - An alert set to fire once pauses itself after the first check that
+//!   finds something; one past its end date pauses without firing.
 //! - Events are stored, sent to the user's open tabs, sent with Web Push to
 //!   the user's devices (unless the alert turns that off), and posted to the
 //!   alert's webhook if it has one. Push and webhooks run in their own tasks
@@ -121,9 +123,21 @@ async fn run(alerts: Arc<Alerts>, store: Store, snapshots: watch::Receiver<Arc<S
                 if now.duration_since(since) < WARMUP {
                     continue;
                 }
-                let events = check(&mut tracked, &snap, now);
+                let wall = time::OffsetDateTime::now_utc();
+                let events = check(&mut tracked, &snap, now, wall);
+                let (fired, ended) = finished(&tracked, &events, wall);
                 if !events.is_empty() {
                     deliver(&alerts, &store, &slots, &tracked, events).await;
+                }
+                for (ids, reason) in [(fired, "fired"), (ended, "ended")] {
+                    if ids.is_empty() {
+                        continue;
+                    }
+                    if let Err(err) = store.pause_alerts(&ids, reason).await {
+                        tracing::warn!(err = %ErrorChain(&err), "pausing alerts failed");
+                        continue;
+                    }
+                    tracked.retain(|t| !ids.contains(&t.alert.id));
                 }
             }
         }
@@ -143,15 +157,43 @@ fn reconcile(old: Vec<Tracked>, fresh: Vec<Alert>) -> Vec<Tracked> {
         .collect()
 }
 
+/// Alerts to pause after a check: once alerts that fired, and alerts past
+/// their end date.
+fn finished(
+    tracked: &[Tracked],
+    events: &[(usize, AlertEvent)],
+    wall: time::OffsetDateTime,
+) -> (Vec<Uuid>, Vec<Uuid>) {
+    let fired_now: HashSet<usize> = events.iter().map(|(i, _)| *i).collect();
+    let mut fired = Vec::new();
+    let mut ended = Vec::new();
+    for (i, t) in tracked.iter().enumerate() {
+        if t.alert.once && fired_now.contains(&i) {
+            fired.push(t.alert.id);
+        } else if t.alert.ends_at.is_some_and(|e| e <= wall) {
+            ended.push(t.alert.id);
+        }
+    }
+    (fired, ended)
+}
+
 /// Checks every alert once. Returns (alert index, event) pairs.
-fn check(tracked: &mut [Tracked], snap: &Snapshot, now: Instant) -> Vec<(usize, AlertEvent)> {
+fn check(
+    tracked: &mut [Tracked],
+    snap: &Snapshot,
+    now: Instant,
+    wall: time::OffsetDateTime,
+) -> Vec<(usize, AlertEvent)> {
     if snap.rows.is_empty() {
         return Vec::new();
     }
-    let at = time::OffsetDateTime::now_utc().unix_timestamp() * 1000;
+    let at = wall.unix_timestamp() * 1000;
     let prices: HashMap<&str, f64> = snap.rows.iter().map(|r| (r.id.as_str(), r.price)).collect();
     let mut out = Vec::new();
     for (i, t) in tracked.iter_mut().enumerate() {
+        if t.alert.ends_at.is_some_and(|e| e <= wall) {
+            continue;
+        }
         let rows = if t.alert.screen.group_by_coin { &snap.by_coin } else { &snap.rows };
         let current: HashSet<String> = t.alert.screen.filter(rows).map(|r| r.id.clone()).collect();
         let Some(last) = t.last.replace(current.clone()) else { continue };
@@ -346,8 +388,37 @@ mod tests {
             webhook_secret: None,
             webhook_failures: 0,
             webhook_error: None,
+            once: false,
+            ends_at: None,
+            paused_reason: None,
             created_at: time::OffsetDateTime::UNIX_EPOCH,
         })
+    }
+
+    fn check_now(t: &mut [Tracked], snap: &Snapshot, now: Instant) -> Vec<(usize, AlertEvent)> {
+        check(t, snap, now, time::OffsetDateTime::now_utc())
+    }
+
+    #[test]
+    fn once_alerts_pause_after_firing_and_ended_ones_stop() {
+        let now = Instant::now();
+        let wall = time::OffsetDateTime::now_utc();
+        let mut t = vec![tracked(false, 10), tracked(false, 10)];
+        t[0].alert.id = Uuid::from_u128(1);
+        t[0].alert.once = true;
+        t[1].alert.id = Uuid::from_u128(2);
+        t[1].alert.ends_at = Some(wall - time::Duration::minutes(1));
+        check(&mut t, &snap(vec![row("a", 1.0)]), now, wall);
+        let events = check(&mut t, &snap(vec![row("a", 9.0)]), now, wall);
+        assert_eq!(
+            events.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+            vec![0],
+            "the ended one is quiet"
+        );
+        let (fired, ended) = finished(&t, &events, wall);
+        assert_eq!((fired, ended), (vec![Uuid::from_u128(1)], vec![Uuid::from_u128(2)]));
+        // A once alert that found nothing keeps going.
+        assert_eq!(finished(&t, &[], wall).0, Vec::<Uuid>::new());
     }
 
     fn snap(rows: Vec<Row>) -> Snapshot {
@@ -358,8 +429,8 @@ mod tests {
     fn first_check_is_a_baseline_then_entries_fire() {
         let mut t = vec![tracked(false, 100)];
         let now = Instant::now();
-        assert!(check(&mut t, &snap(vec![row("a", 9.0), row("b", 1.0)]), now).is_empty());
-        let events = check(&mut t, &snap(vec![row("a", 9.0), row("b", 7.0)]), now);
+        assert!(check_now(&mut t, &snap(vec![row("a", 9.0), row("b", 1.0)]), now).is_empty());
+        let events = check_now(&mut t, &snap(vec![row("a", 9.0), row("b", 7.0)]), now);
         assert_eq!(events.len(), 1);
         assert_eq!((events[0].1.pair_id.as_str(), events[0].1.kind), ("b", AlertKind::Enter));
     }
@@ -368,18 +439,18 @@ mod tests {
     fn leaving_fires_only_when_asked_and_cooldown_holds() {
         let mut t = vec![tracked(true, 100)];
         let now = Instant::now();
-        check(&mut t, &snap(vec![row("a", 9.0)]), now);
-        let left = check(&mut t, &snap(vec![row("a", 1.0)]), now);
+        check_now(&mut t, &snap(vec![row("a", 9.0)]), now);
+        let left = check_now(&mut t, &snap(vec![row("a", 1.0)]), now);
         assert_eq!(left[0].1.kind, AlertKind::Leave);
-        let back = check(&mut t, &snap(vec![row("a", 9.0)]), now);
+        let back = check_now(&mut t, &snap(vec![row("a", 9.0)]), now);
         assert_eq!(back[0].1.kind, AlertKind::Enter);
-        check(&mut t, &snap(vec![row("a", 1.0)]), now);
+        check_now(&mut t, &snap(vec![row("a", 1.0)]), now);
         // Same coin enters again within the cooldown: no second event.
         assert!(
-            check(&mut t, &snap(vec![row("a", 9.0)]), now + Duration::from_secs(60)).is_empty()
+            check_now(&mut t, &snap(vec![row("a", 9.0)]), now + Duration::from_secs(60)).is_empty()
         );
-        check(&mut t, &snap(vec![row("a", 1.0)]), now + COOLDOWN * 2);
-        assert_eq!(check(&mut t, &snap(vec![row("a", 9.0)]), now + COOLDOWN * 2).len(), 1);
+        check_now(&mut t, &snap(vec![row("a", 1.0)]), now + COOLDOWN * 2);
+        assert_eq!(check_now(&mut t, &snap(vec![row("a", 9.0)]), now + COOLDOWN * 2).len(), 1);
     }
 
     #[test]
@@ -387,8 +458,8 @@ mod tests {
         // Limit 1, and "a" ranks above "b": "b" is still in the screen.
         let mut t = vec![tracked(false, 1)];
         let now = Instant::now();
-        check(&mut t, &snap(vec![row("a", 20.0), row("b", 1.0)]), now);
-        let events = check(&mut t, &snap(vec![row("a", 20.0), row("b", 7.0)]), now);
+        check_now(&mut t, &snap(vec![row("a", 20.0), row("b", 1.0)]), now);
+        let events = check_now(&mut t, &snap(vec![row("a", 20.0), row("b", 7.0)]), now);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].1.pair_id, "b");
     }
@@ -413,7 +484,7 @@ mod tests {
     #[test]
     fn reload_keeps_the_baseline_for_unchanged_alerts() {
         let mut t = vec![tracked(false, 100)];
-        check(&mut t, &snap(vec![row("a", 9.0)]), Instant::now());
+        check_now(&mut t, &snap(vec![row("a", 9.0)]), Instant::now());
         let fresh = vec![t[0].alert.clone()];
         let kept = reconcile(t, fresh);
         assert!(kept[0].last.is_some());

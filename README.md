@@ -67,7 +67,8 @@ full chart with indicators and drawing tools. Everything updates live.
 - 22 drawing tools in grouped menus: lines, arrows, channels, a regression
   channel, a pitchfork, shapes, Fibonacci retracement and extension,
   measures, long and short positions, anchored VWAP, notes and price labels
-- Turn a horizontal line into a price alert with one click
+- Turn a horizontal line into a price alert with one click (fires once, then
+  pauses; change that in the bell)
 - Compare up to three coins on one chart, or show two or four charts at once
   (other timeframes of the same coin, or other coins) with linked crosshairs
 - Replay: pick a past bar and play the chart forward to practice reading it
@@ -90,7 +91,7 @@ full chart with indicators and drawing tools. Everything updates live.
 **Get alerts**
 
 - Turn any screen with a filter into an alert: get told when a coin starts
-  or stops matching it
+  or stops matching it, every time or just once, with an optional end date
 - Alerts show up live in every open tab, and with Web Push on your phone or
   desktop even when Screeners is closed (needs https or localhost)
 - Optional webhook per alert, signed with HMAC-SHA256, to feed your own bot
@@ -160,6 +161,7 @@ crates/server   the binary: HTTP, WebSocket, passkeys, alerts, candle cache, lim
 web/            React client (features/screener, chart, account, alerts)
 infra/          Dockerfiles and Caddy config
 docs/           PRD, architecture, decision records, research notes, brand
+tools/loadtest  WebSocket load test
 ```
 
 More detail:
@@ -170,6 +172,7 @@ More detail:
 - [Research notes](docs/research/README.md)
 - [Brand and logo](docs/assets/brand/README.md)
 - [Deployment notes](infra/README.md)
+- [Performance and load test results](docs/perf.md)
 
 ## About this project
 

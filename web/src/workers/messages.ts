@@ -6,6 +6,7 @@ import type { OrderBook } from '../lib/protocol/OrderBook'
 import type { Row } from '../lib/protocol/Row'
 import type { Screen } from '../lib/protocol/Screen'
 import type { TradePrint } from '../lib/protocol/TradePrint'
+import type { LatencyStats } from './latency'
 
 export type StreamStatus = 'connecting' | 'live' | 'offline'
 
@@ -23,6 +24,7 @@ export type ToWorker =
 /** Worker to main thread. */
 export type FromWorker =
   | { kind: 'status'; status: StreamStatus }
+  | { kind: 'latency'; stats: LatencyStats }
   | { kind: 'rows'; seq: number; total: number; rows: Row[] }
   | { kind: 'error'; message: string }
   | { kind: 'summary'; summary: MarketSummary }

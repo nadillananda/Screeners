@@ -12,6 +12,7 @@ export function useScreenerStream(): void {
     const offs = [
       stream.on('rows', (e) => store.receiveRows(e.rows, e.total)),
       stream.on('status', (e) => store.setStatus(e.status)),
+      stream.on('latency', (e) => store.setLatency(e.stats)),
       stream.on('error', (e) => store.setError(e.message)),
       stream.on('summary', (e) => store.setSummary(e.summary)),
     ]

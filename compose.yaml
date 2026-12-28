@@ -56,6 +56,13 @@ services:
       EMAIL_FROM: ${EMAIL_FROM:-}
       BINANCE_REST_URL: ${BINANCE_REST_URL:-https://data-api.binance.vision}
       BINANCE_WS_URL: ${BINANCE_WS_URL:-wss://data-stream.binance.vision}
+      # Prometheus metrics. Caddy never routes here; the port below is bound
+      # to this machine only. Set METRICS_ADDR= (empty) to turn them off.
+      METRICS_ADDR: ${METRICS_ADDR-0.0.0.0:9100}
+      # Raise for load tests (tools/loadtest); 20 suits real visitors.
+      MAX_WS_PER_IP: ${MAX_WS_PER_IP:-20}
+    ports:
+      - "127.0.0.1:${METRICS_PORT:-9100}:9100"
     depends_on:
       db:
         condition: service_healthy

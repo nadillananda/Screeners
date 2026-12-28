@@ -29,6 +29,12 @@ pub struct Alert {
     pub webhook_secret: Option<String>,
     pub webhook_failures: i32,
     pub webhook_error: Option<String>,
+    /// Pause after the first check that finds something.
+    pub once: bool,
+    /// Switch off at this time.
+    pub ends_at: Option<OffsetDateTime>,
+    /// Why the engine paused it: `fired` (a once alert) or `ended`.
+    pub paused_reason: Option<String>,
     pub created_at: OffsetDateTime,
 }
 
@@ -68,12 +74,15 @@ pub struct AlertPatch {
     pub push: Option<bool>,
     /// `Some(None)` removes the webhook.
     pub webhook: Option<Option<(String, String)>>,
+    pub once: Option<bool>,
+    /// `Some(None)` removes the end date.
+    pub ends_at: Option<Option<OffsetDateTime>>,
 }
 
 const SELECT: &str =
     "SELECT a.id, a.user_id, a.screen_id, s.slug, s.name, s.definition, a.on_enter,
     a.on_leave, a.active, a.push, a.webhook_url, a.webhook_secret, a.webhook_failures, a.webhook_error,
-    a.created_at
+    a.once, a.ends_at, a.paused_reason, a.created_at
     FROM alerts a JOIN screens s ON s.id = a.screen_id";
 
 fn alert(r: &sqlx::postgres::PgRow) -> Result<Alert, StoreError> {
@@ -92,6 +101,9 @@ fn alert(r: &sqlx::postgres::PgRow) -> Result<Alert, StoreError> {
         webhook_secret: r.try_get("webhook_secret")?,
         webhook_failures: r.try_get("webhook_failures")?,
         webhook_error: r.try_get("webhook_error")?,
+        once: r.try_get("once")?,
+        ends_at: r.try_get("ends_at")?,
+        paused_reason: r.try_get("paused_reason")?,
         created_at: r.try_get("created_at")?,
     })
 }
@@ -112,7 +124,8 @@ impl Store {
              WHERE EXISTS (SELECT 1 FROM alerts WHERE user_id = $2 AND screen_id = $3)
                 OR (SELECT count(*) FROM alerts WHERE user_id = $2) < $6
              ON CONFLICT (user_id, screen_id) DO UPDATE
-             SET on_enter = EXCLUDED.on_enter, on_leave = EXCLUDED.on_leave, active = true
+             SET on_enter = EXCLUDED.on_enter, on_leave = EXCLUDED.on_leave, active = true,
+                 paused_reason = NULL
              RETURNING id",
         )
         .bind(Uuid::new_v4())
@@ -158,6 +171,10 @@ impl Store {
         id: Uuid,
         patch: AlertPatch,
     ) -> Result<Option<Alert>, StoreError> {
+        let (set_ends, ends_at) = match patch.ends_at {
+            Some(v) => (true, v),
+            None => (false, None),
+        };
         let (set_webhook, url, secret) = match patch.webhook {
             Some(Some((url, secret))) => (true, Some(url), Some(secret)),
             Some(None) => (true, None, None),
@@ -172,7 +189,10 @@ impl Store {
                webhook_secret = CASE WHEN $6 THEN $8 ELSE webhook_secret END,
                webhook_failures = CASE WHEN $6 THEN 0 ELSE webhook_failures END,
                webhook_error = CASE WHEN $6 THEN NULL ELSE webhook_error END,
-               push = coalesce($9, push)
+               push = coalesce($9, push),
+               once = coalesce($10, once),
+               ends_at = CASE WHEN $11 THEN $12 ELSE ends_at END,
+               paused_reason = CASE WHEN $5 IS NOT NULL THEN NULL ELSE paused_reason END
              WHERE id = $1 AND user_id = $2",
         )
         .bind(id)
@@ -184,9 +204,22 @@ impl Store {
         .bind(url)
         .bind(secret)
         .bind(patch.push)
+        .bind(patch.once)
+        .bind(set_ends)
+        .bind(ends_at)
         .execute(&self.pool)
         .await?;
         self.alert(user_id, id).await
+    }
+
+    /// Pauses alerts the engine is done with, saying why (`fired` or `ended`).
+    pub async fn pause_alerts(&self, ids: &[Uuid], reason: &str) -> Result<(), StoreError> {
+        sqlx::query("UPDATE alerts SET active = false, paused_reason = $2 WHERE id = ANY($1)")
+            .bind(ids)
+            .bind(reason)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
     }
 
     /// Records a webhook delivery. Returns the new failure count.

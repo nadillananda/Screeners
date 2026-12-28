@@ -6,6 +6,7 @@ import { showToast } from '../../lib/toast'
 import { describeCondition } from '../screener/fields'
 import { useScreenerStore } from '../screener/store'
 import styles from './Alerts.module.css'
+import { fromLocalInput, toLocalInput } from './endDate'
 import { useAlertsStore } from './store'
 
 /** Turns the screen on display into an alert. */
@@ -24,6 +25,8 @@ export function CreateAlertDialog({
   const [onEnter, setOnEnter] = useState(true)
   const [onLeave, setOnLeave] = useState(false)
   const [push, setPush] = useState(true)
+  const [once, setOnce] = useState(false)
+  const [endsAt, setEndsAt] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -37,7 +40,15 @@ export function CreateAlertDialog({
     setBusy(true)
     setError(null)
     try {
-      await create({ name: name.trim(), screen, onEnter, onLeave, push })
+      await create({
+        name: name.trim(),
+        screen,
+        onEnter,
+        onLeave,
+        push,
+        once,
+        endsAt: fromLocalInput(endsAt),
+      })
       showToast(`Alert on “${name.trim()}” is on. The bell shows what it finds.`)
       onClose()
     } catch (err) {
@@ -91,6 +102,27 @@ export function CreateAlertDialog({
               stops matching
             </label>
           </fieldset>
+          <fieldset className={styles.fieldset}>
+            <legend>Fire</legend>
+            <label>
+              <input type="radio" name="fire" checked={!once} onChange={() => setOnce(false)} />
+              every time (the same coin waits 15 minutes before it can fire again)
+            </label>
+            <label>
+              <input type="radio" name="fire" checked={once} onChange={() => setOnce(true)} />
+              once, then pause
+            </label>
+          </fieldset>
+          <label className={styles.label}>
+            End date (optional)
+            <input
+              type="datetime-local"
+              className={ui.input}
+              value={endsAt}
+              min={toLocalInput(new Date().toISOString())}
+              onChange={(e) => setEndsAt(e.target.value)}
+            />
+          </label>
           <label className={styles.check}>
             <input type="checkbox" checked={push} onChange={(e) => setPush(e.target.checked)} />
             Also push it to my browsers that have push on (turn it on from the bell)

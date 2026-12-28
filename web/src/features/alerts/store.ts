@@ -32,6 +32,8 @@ interface AlertsState {
     onEnter: boolean
     onLeave: boolean
     push?: boolean
+    once?: boolean
+    endsAt?: string | null
   }) => Promise<AlertInfo>
   update: (id: string, patch: Parameters<typeof alertsApi.update>[1]) => Promise<void>
   remove: (id: string) => Promise<void>
@@ -79,13 +81,15 @@ export const useAlertsStore = create<AlertsState>()((set, get) => ({
     const unread = get().panelOpen ? 0 : countUnread(events, load<number>(SEEN_KEY, 0))
     set({ alerts, events, loaded: true, unread })
   },
-  create: async ({ name, screen, onEnter, onLeave, push = true }) => {
+  create: async ({ name, screen, onEnter, onLeave, push = true, once = false, endsAt = null }) => {
     const alert = await alertsApi.create({
       name,
       screen,
       on_enter: onEnter,
       on_leave: onLeave,
       push,
+      once,
+      ends_at: endsAt,
     })
     set((s) => ({ alerts: [...s.alerts, alert] }))
     return alert

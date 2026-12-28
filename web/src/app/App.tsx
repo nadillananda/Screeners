@@ -21,6 +21,7 @@ import { load, save } from '../lib/storage'
 import { stream } from '../lib/stream'
 import { applyTheme, initialTheme, type ThemeChoice } from '../lib/theme'
 import { showToast, useToast } from '../lib/toast'
+import type { LatencyStats } from '../workers/latency'
 import styles from './App.module.css'
 
 // The chart pulls in the charting library; load it only when needed.
@@ -222,6 +223,7 @@ function StatusPill() {
   const total = useScreenerStore((s) => s.total)
   const shown = useScreenerStore((s) => s.rows.length)
   const error = useScreenerStore((s) => s.error)
+  const latency = useScreenerStore((s) => s.latency)
   const label =
     status === 'live' ? 'Live' : status === 'connecting' ? 'Connecting' : 'Offline, retrying'
 
@@ -230,7 +232,7 @@ function StatusPill() {
       className={styles.status}
       data-status={status}
       aria-live="polite"
-      title={error ?? undefined}
+      title={error ?? (status === 'live' ? delayText(latency) : undefined)}
     >
       <span className={styles.dot} aria-hidden="true" />
       {label}
@@ -242,6 +244,13 @@ function StatusPill() {
       )}
     </span>
   )
+}
+
+/** The status tooltip's line about delay from the exchange. */
+function delayText(l: LatencyStats | null): string {
+  if (!l) return 'Measuring the delay from the exchange…'
+  const ms = (v: number) => (v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(1)} s`)
+  return `Delay from the exchange: ${ms(l.p50)} typical, ${ms(l.p95)} for the slowest 5% (last ${l.samples} updates)`
 }
 
 function PaletteToggle() {

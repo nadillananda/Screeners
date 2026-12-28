@@ -58,6 +58,9 @@ pub struct Config {
     /// `FUTURES_EXCHANGES` picks the exchanges (all four by default);
     /// `FUTURES=off` turns it off.
     pub futures: Option<FuturesConfig>,
+    /// Where to serve Prometheus metrics, e.g. `0.0.0.0:9100`. Keep it off
+    /// the public proxy. Unset turns metrics off.
+    pub metrics_addr: Option<SocketAddr>,
 }
 
 impl Config {
@@ -114,6 +117,9 @@ impl Config {
             fear_greed_url: (var("FEAR_GREED").as_deref() != Some("off")).then(|| {
                 var("FEAR_GREED_URL").unwrap_or_else(|| fear_greed::DEFAULT_URL.to_string())
             }),
+            metrics_addr: var("METRICS_ADDR")
+                .map(|v| v.parse().with_context(|| format!("METRICS_ADDR `{v}` is not host:port")))
+                .transpose()?,
             futures: match var("FUTURES").as_deref() {
                 Some("off") => None,
                 _ => Some(futures_config()?),

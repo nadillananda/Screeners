@@ -9,6 +9,7 @@ import { navigate } from '../../lib/router'
 import { showToast } from '../../lib/toast'
 import { useAccountStore } from '../account/store'
 import styles from './Alerts.module.css'
+import { fromLocalInput, pausedLabel, toLocalInput } from './endDate'
 import { desktopSupported } from './live'
 import { describeEvent, useAlertsStore } from './store'
 
@@ -307,7 +308,7 @@ function AlertCard({ alert, onOpen }: { alert: AlertInfo; onOpen: () => void }) 
     <li className={styles.card} data-paused={!alert.active}>
       <div className={styles.cardHead}>
         <strong>{alert.screen_name}</strong>
-        {!alert.active && <span className={styles.tag}>Paused</span>}
+        {!alert.active && <span className={styles.tag}>{pausedLabel(alert.paused_reason)}</span>}
         <span className={styles.spacer} />
         <button
           type="button"
@@ -343,6 +344,42 @@ function AlertCard({ alert, onOpen }: { alert: AlertInfo; onOpen: () => void }) 
           />
           Push to my browsers with push on
         </label>
+      </div>
+
+      <div className={styles.options}>
+        <label>
+          Fire{' '}
+          <select
+            className={ui.input}
+            value={alert.once ? 'once' : 'every'}
+            onChange={(e) => run(() => update(alert.id, { once: e.target.value === 'once' }))}
+          >
+            <option value="every">every time</option>
+            <option value="once">once, then pause</option>
+          </select>
+        </label>
+        <label>
+          Ends{' '}
+          <input
+            type="datetime-local"
+            className={ui.input}
+            defaultValue={toLocalInput(alert.ends_at)}
+            key={alert.ends_at ?? 'none'}
+            onBlur={(e) => {
+              const next = fromLocalInput(e.target.value)
+              if (next !== alert.ends_at) void run(() => update(alert.id, { ends_at: next }))
+            }}
+          />
+        </label>
+        {alert.ends_at && (
+          <button
+            type="button"
+            className={ui.button}
+            onClick={() => run(() => update(alert.id, { ends_at: null }), 'End date removed.')}
+          >
+            No end date
+          </button>
+        )}
       </div>
 
       <details className={styles.webhook} open={alert.webhook_url != null}>
