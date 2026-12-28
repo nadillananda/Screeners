@@ -3,11 +3,16 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::market::Exchange;
+use crate::market::{Exchange, FearGreed, GlobalNumbers};
 use crate::screen::Row;
 
 /// Quote assets treated as US dollars when adding up volume.
 const USD_QUOTES: [&str; 6] = ["USD", "USDT", "USDC", "FDUSD", "TUSD", "DAI"];
+
+/// True for quote assets counted as US dollars.
+pub fn is_usd_quote(quote: &str) -> bool {
+    USD_QUOTES.contains(&quote)
+}
 
 /// When a leader coin trades on several exchanges, the first listed wins.
 const EXCHANGE_ORDER: [Exchange; 5] =
@@ -29,6 +34,10 @@ pub struct MarketSummary {
     pub leaders: Vec<Quote>,
     /// Exchanges with at least one live row, in a fixed order.
     pub exchanges: Vec<Exchange>,
+    /// Total market cap and dominance (CoinGecko), when that source is on.
+    pub global: Option<GlobalNumbers>,
+    /// The Crypto Fear & Greed Index (alternative.me), when that source is on.
+    pub fear_greed: Option<FearGreed>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -118,6 +127,10 @@ mod tests {
             ema200_1d_dist_pct: None,
             buy_share_1h: None,
             buy_share_24h: None,
+            market_cap: None,
+            market_cap_rank: None,
+            markets: None,
+            price_gap_pct: None,
             stale,
             updated_at: 0,
         }

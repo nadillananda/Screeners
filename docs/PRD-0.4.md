@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Approved to build on 2026-12-27; in progress (phases 1 and 2 done) |
+| Status | Approved to build on 2026-12-27; in progress (phases 1 and 2 done, phase 3 under way) |
 | Owner | @nadillananda |
 | Written | 2026-12-27, from the QA pass of the same day |
 | Builds on | [PRD.md](PRD.md), the main product requirements |
@@ -67,14 +67,14 @@ Defaults picked for this release. Each is easy to change; say so in review.
 | A20 | Drop dead pairs, hide stablecoins and fiat | P1 | 1 | Done |
 | A21 | Clear quote tabs | P2 | 1 | Done |
 | A22 | Startup no longer times out on Binance's pair list | P1 | 1 | Done |
-| B1 | Screener shortcut list and row density | P1 | 3 | Planned |
+| B1 | Screener shortcut list and row density | P1 | 3 | Done |
 | B2 | Indicators on 15m, 1h, 4h and 1d | P0 | 2 | Done |
-| B3 | One row per coin | P1 | 3 | Planned |
+| B3 | One row per coin | P1 | 3 | Done |
 | B4 | Alerts: once or every time, with an end date | P1 | 6 | Planned |
 | B5 | Column groups | P2 | 2 | Done |
-| C1 | Market cap and rank | P0 | 3 | Planned |
+| C1 | Market cap and rank | P0 | 3 | Done |
 | C2 | Price change over 1h, 4h, 7d and 30d | P0 | 2 | Done |
-| C3 | Global numbers: market cap, dominance, Fear & Greed | P1 | 3 | Planned |
+| C3 | Global numbers: market cap, dominance, Fear & Greed | P1 | 3 | Done |
 | C4 | RSI heatmap | P1 | 3 | Planned |
 | C5 | Market heatmap | P1 | 3 | Planned |
 | C6 | Markets for this coin | P1 | 4 | Planned |
@@ -82,7 +82,7 @@ Defaults picked for this release. Each is easy to change; say so in review.
 | C8 | Large trades | P1 | 4 | Planned |
 | C9 | Futures: funding, open interest, liquidations, long/short | P1 | 5 | Planned |
 | C10 | Buy pressure | P2 | 2 | Done |
-| C11 | CSV export | P2 | 3 | Planned |
+| C11 | CSV export | P2 | 3 | Done |
 | D1 | Prometheus metrics | P1 | 6 | Planned |
 | D2 | Latency probe | P1 | 6 | Planned |
 | D3 | Smaller updates | P1 | 2 | Done |
@@ -247,7 +247,8 @@ when several coins share one, the biggest market cap wins, and a short
 override list fixes known mistakes. Works without an API key, and
 `COINGECKO_API_KEY` takes a free demo key for higher limits.
 Done when: BTC, ETH and SOL match CoinGecko's API and the table credits
-CoinGecko.
+CoinGecko. Filters take amounts like `10B` (K, M, B and T work in every
+filter).
 
 **C2. Price change over 1h, 4h, 7d and 30d (P0).** Columns next to today's
 24h change, all filterable and sortable. Measured from our own candles: 1h
@@ -371,7 +372,7 @@ supported region, the Futures page labels their data "not checked live".
 |---|---|---|
 | 1. Fixes | A1 to A22 | #22 |
 | 2. Screener columns | B2, C2, C10, D3, B5 | #23 |
-| 3. Coins and the market | C1, C3, C4, C5, B3, C11, B1 | |
+| 3. Coins and the market | C1, C3, C4, C5, B3, C11, B1 | #24 (C1, C3, B3, C11, B1) |
 | 4. Chart panels | C6, C7, C8 | |
 | 5. Futures | C9 | |
 | 6. Alerts and operations | B4, D1, D2, D4 | |

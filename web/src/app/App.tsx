@@ -144,7 +144,21 @@ export function App() {
             <ScreenerTable />
           </main>
           <footer className={styles.foot}>
-            <span>Market data from public exchange APIs. Not financial advice.</span>
+            <span>
+              Market data from public exchange APIs. Market cap from{' '}
+              <a href="https://www.coingecko.com" rel="noreferrer" target="_blank">
+                CoinGecko
+              </a>
+              , Fear &amp; Greed from{' '}
+              <a
+                href="https://alternative.me/crypto/fear-and-greed-index/"
+                rel="noreferrer"
+                target="_blank"
+              >
+                alternative.me
+              </a>
+              . Not financial advice.
+            </span>
             <a href="https://github.com/nadillananda/Screeners" rel="noreferrer" target="_blank">
               Source on GitHub
             </a>

@@ -219,6 +219,67 @@ impl Ticker {
     }
 }
 
+/// Numbers about a coin from an outside source (CoinGecko), matched to
+/// pairs by base symbol.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CoinInfo {
+    /// Upper case, e.g. `BTC`.
+    pub symbol: String,
+    pub name: String,
+    /// US dollars.
+    pub market_cap: f64,
+    pub rank: u32,
+    pub circulating_supply: Option<f64>,
+    pub total_supply: Option<f64>,
+    pub max_supply: Option<f64>,
+}
+
+/// Market-wide numbers from an outside source (CoinGecko).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GlobalNumbers {
+    /// Every coin's market cap added up, US dollars.
+    pub total_market_cap: f64,
+    pub market_cap_change_24h_pct: f64,
+    /// Bitcoin's share of the total market cap, percent.
+    pub btc_dominance: f64,
+    pub eth_dominance: f64,
+}
+
+/// The Crypto Fear & Greed Index (alternative.me), 0 (extreme fear) to 100
+/// (extreme greed).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FearGreed {
+    pub value: u8,
+    /// The source's own words, e.g. "Extreme Fear".
+    pub label: String,
+    pub yesterday: Option<u8>,
+    /// When the source last updated it, Unix milliseconds.
+    #[ts(type = "number")]
+    pub updated_at: i64,
+}
+
+/// Exchange symbols that differ from the coin's usual symbol. Checked
+/// before the general rule in [`coin_for`].
+const SYMBOL_ALIASES: &[(&str, &str)] = &[("BEAMX", "BEAM"), ("BTTC", "BTT"), ("RONIN", "RON")];
+
+/// The coin for a pair's base asset: an exact symbol match, a known alias,
+/// or the same coin quoted in larger units (`1000SATS`, `1MBABYDOGE`).
+pub fn coin_for<'a, S: std::hash::BuildHasher>(
+    coins: &'a std::collections::HashMap<String, CoinInfo, S>,
+    base: &str,
+) -> Option<&'a CoinInfo> {
+    if let Some(&(_, symbol)) = SYMBOL_ALIASES.iter().find(|(alias, _)| *alias == base) {
+        return coins.get(symbol);
+    }
+    coins.get(base).or_else(|| {
+        let plain = base.strip_prefix("1000").or_else(|| base.strip_prefix("1M"))?;
+        coins.get(plain)
+    })
+}
+
 /// Everything a feed can tell the engine.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MarketEvent {
@@ -245,6 +306,10 @@ pub enum MarketEvent {
         exchange: Exchange,
         connected: bool,
     },
+    /// Market cap and supply for the biggest coins, replacing the last list.
+    Coins(Vec<CoinInfo>),
+    Global(GlobalNumbers),
+    FearGreed(FearGreed),
 }
 
 #[cfg(test)]
@@ -261,6 +326,26 @@ mod tests {
             price_decimals: Some(2),
         };
         assert_eq!(pair.id(), "binance:BTC-USDT");
+    }
+
+    #[test]
+    fn coins_match_by_symbol_alias_or_units() {
+        let coin = |symbol: &str| CoinInfo {
+            symbol: symbol.into(),
+            name: symbol.into(),
+            market_cap: 1.0,
+            rank: 1,
+            circulating_supply: None,
+            total_supply: None,
+            max_supply: None,
+        };
+        let coins: std::collections::HashMap<String, CoinInfo> =
+            ["BTC", "SATS", "BABYDOGE", "BEAM"].map(|s| (s.to_string(), coin(s))).into();
+        assert_eq!(coin_for(&coins, "BTC").map(|c| c.symbol.as_str()), Some("BTC"));
+        assert_eq!(coin_for(&coins, "1000SATS").map(|c| c.symbol.as_str()), Some("SATS"));
+        assert_eq!(coin_for(&coins, "1MBABYDOGE").map(|c| c.symbol.as_str()), Some("BABYDOGE"));
+        assert_eq!(coin_for(&coins, "BEAMX").map(|c| c.symbol.as_str()), Some("BEAM"));
+        assert!(coin_for(&coins, "NOPE").is_none());
     }
 
     #[test]

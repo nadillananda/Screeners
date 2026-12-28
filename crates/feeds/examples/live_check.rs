@@ -124,6 +124,7 @@ async fn check(exchange: Exchange) -> (Verdict, String) {
             MarketEvent::Backfill { .. } => "backfill",
             MarketEvent::Status { connected: true, .. } => "connected",
             MarketEvent::Status { .. } => "disconnected",
+            MarketEvent::Coins(_) | MarketEvent::Global(_) | MarketEvent::FearGreed(_) => "other",
         };
         *counts.entry(kind).or_default() += 1;
     }

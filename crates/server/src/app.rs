@@ -89,6 +89,7 @@ impl AppState {
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/symbols", get(market::symbols))
+        .route("/coins/{base}", get(market::coin))
         .route("/presets", get(market::presets))
         .route("/candles", get(candles::list))
         .route("/screens", post(screens::create))

@@ -127,3 +127,13 @@
   color: var(--text);
   font-size: var(--text-sm);
 }
+
+a.item {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.item:hover b,
+a.item:focus-visible b {
+  text-decoration: underline;
+}

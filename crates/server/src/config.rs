@@ -7,6 +7,8 @@ use std::str::FromStr;
 use anyhow::{Context, bail};
 use screeners_core::{Exchange, Interval};
 use screeners_feeds::VenueConfig;
+use screeners_feeds::info::coingecko::CoinGeckoConfig;
+use screeners_feeds::info::fear_greed;
 use screeners_feeds::spot::SpotConfig;
 use webauthn_rs::prelude::Url;
 
@@ -46,6 +48,11 @@ pub struct Config {
     /// Sender of sign-in emails. Defaults to `Screeners <no-reply@HOST>`
     /// with the host of `PUBLIC_URL`.
     pub email_from: String,
+    /// Market cap and global numbers from CoinGecko. `COINGECKO=off` turns
+    /// it off; `COINGECKO_API_KEY` adds a free demo key (ADR 0018).
+    pub coingecko: Option<CoinGeckoConfig>,
+    /// Where to read the Fear & Greed Index. `FEAR_GREED=off` turns it off.
+    pub fear_greed_url: Option<String>,
 }
 
 impl Config {
@@ -92,6 +99,15 @@ impl Config {
             smtp_url: var("SMTP_URL"),
             email_from: var("EMAIL_FROM").unwrap_or_else(|| {
                 format!("Screeners <no-reply@{}>", public_url.host_str().unwrap_or("localhost"))
+            }),
+            coingecko: (var("COINGECKO").as_deref() != Some("off")).then(|| CoinGeckoConfig {
+                base_url: var("COINGECKO_URL")
+                    .unwrap_or_else(|| CoinGeckoConfig::default().base_url),
+                api_key: var("COINGECKO_API_KEY"),
+                ..CoinGeckoConfig::default()
+            }),
+            fear_greed_url: (var("FEAR_GREED").as_deref() != Some("off")).then(|| {
+                var("FEAR_GREED_URL").unwrap_or_else(|| fear_greed::DEFAULT_URL.to_string())
             }),
             public_url,
         };

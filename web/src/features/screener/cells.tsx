@@ -50,6 +50,11 @@ export function PairName({ row }: { row: Row }) {
       <span className={styles.base}>{row.base}</span>
       <span className={styles.quote}>/{row.quote}</span>
       {many && <span className={styles.exchange}>{exchangeName(row.exchange)}</span>}
+      {row.markets != null && row.markets > 1 && (
+        <span className={styles.exchange} title={`${row.markets} pairs of ${row.base}, merged`}>
+          {row.markets} markets
+        </span>
+      )}
     </span>
   )
 }

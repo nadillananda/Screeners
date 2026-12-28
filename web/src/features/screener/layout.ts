@@ -12,6 +12,8 @@ export interface ColumnLayout {
   hidden: string[]
   /** Format version, for hiding columns added since (see `withAddedHidden`). */
   v?: number
+  /** Shorter rows that fit more on screen. */
+  density?: 'compact'
 }
 
 /** Columns that start hidden, and the layout version that added them. */
@@ -50,6 +52,7 @@ export function normalizeLayout(raw: unknown, known: readonly string[]): ColumnL
     widths,
     hidden: ids(r.hidden).filter((id) => !isPinned(id)),
     ...(typeof r.v === 'number' ? { v: r.v } : {}),
+    ...(r.density === 'compact' ? { density: 'compact' as const } : {}),
   }
 }
 
@@ -162,6 +165,7 @@ export function isDefaultLayout(
   const hidden = new Set(layout.hidden)
   return (
     layout.order.length === 0 &&
+    layout.density === defaults.density &&
     Object.keys(layout.widths).length === 0 &&
     hidden.size === defaults.hidden.length &&
     defaults.hidden.every((id) => hidden.has(id))

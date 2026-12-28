@@ -388,6 +388,10 @@ mod tests {
             ema200_1d_dist_pct: None,
             buy_share_1h: None,
             buy_share_24h: None,
+            market_cap: None,
+            market_cap_rank: None,
+            markets: None,
+            price_gap_pct: None,
             stale: false,
             updated_at,
         }

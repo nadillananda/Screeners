@@ -54,6 +54,23 @@ buy_share_1h: number | null,
  */
 buy_share_24h: number | null, 
 /**
+ * Market cap of the coin in US dollars (CoinGecko), when known.
+ */
+market_cap: number | null, 
+/**
+ * The coin's rank by market cap.
+ */
+market_cap_rank: number | null, 
+/**
+ * On a one-row-per-coin screen: how many pairs this row stands for.
+ */
+markets: number | null, 
+/**
+ * On a one-row-per-coin screen: the gap between the highest and lowest
+ * price among the coin's dollar pairs, percent of the lowest.
+ */
+price_gap_pct: number | null, 
+/**
  * True while this row's exchange feed is disconnected. The values are
  * the last ones received before the drop.
  */

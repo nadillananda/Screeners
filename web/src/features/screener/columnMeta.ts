@@ -11,6 +11,7 @@ export const COLUMN_GROUPS = [
   'Momentum',
   'Trend',
   'Volatility',
+  'Market cap',
 ] as const
 export type ColumnGroup = (typeof COLUMN_GROUPS)[number]
 
@@ -52,6 +53,11 @@ export const COLUMN_HELP: Record<string, ColumnInfo> = {
     help: 'Price change over the last 30 days, from daily bars',
     group: 'Price and change',
   },
+  price_gap_pct: {
+    label: 'Gap %',
+    help: "With one row per coin: the gap between the highest and lowest price among the coin's dollar pairs",
+    group: 'Price and change',
+  },
   quote_volume_24h: {
     label: 'Volume 24h',
     help: 'Amount traded in the last 24 hours, in the quote asset',
@@ -71,6 +77,16 @@ export const COLUMN_HELP: Record<string, ColumnInfo> = {
     label: 'Buy share 24h',
     help: 'Share of the last 24 hours of volume where the buyer took the ask (Binance only)',
     group: 'Volume',
+  },
+  market_cap_rank: {
+    label: 'Rank',
+    help: "The coin's rank by market cap (CoinGecko)",
+    group: 'Market cap',
+  },
+  market_cap: {
+    label: 'Market cap',
+    help: 'Price times circulating supply, in US dollars (CoinGecko, every 10 minutes)',
+    group: 'Market cap',
   },
   rsi14_15m: {
     label: 'RSI 15m',
@@ -138,8 +154,9 @@ export const ADDED_HIDDEN = [
       'ema200_1d_dist_pct',
     ],
   },
+  { v: 3, ids: ['price_gap_pct', 'market_cap_rank'] },
 ] as const
-export const LAYOUT_VERSION = 2
+export const LAYOUT_VERSION = 3
 
 /** Grid track per column; anything not listed gets the default. */
 export const COLUMN_WIDTH: Record<string, string> = {

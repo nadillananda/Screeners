@@ -1,5 +1,5 @@
 import { createColumnHelper, tableFeatures } from '@tanstack/react-table'
-import { formatNumber, formatPrice, formatShare, formatVolume } from '../../lib/format'
+import { formatNumber, formatPrice, formatShare, formatUsd, formatVolume } from '../../lib/format'
 import type { Row } from '../../lib/protocol/Row'
 import { Flash, PairName, Pct, WatchStar } from './cells'
 import { ALL_COLUMN_IDS } from './columnMeta'
@@ -60,6 +60,14 @@ export const columns = helper.columns([
     header: 'Chg 30d',
     cell: (info) => <Pct value={info.getValue()} />,
   }),
+  helper.accessor('price_gap_pct', {
+    id: 'price_gap_pct',
+    header: 'Gap %',
+    cell: (info) => {
+      const v = info.getValue()
+      return v == null ? '—' : `${formatNumber(v)}%`
+    },
+  }),
   helper.accessor('quote_volume_24h', {
     id: 'quote_volume_24h',
     header: 'Vol 24h',
@@ -79,6 +87,19 @@ export const columns = helper.columns([
     id: 'buy_share_24h',
     header: 'Buy 24h',
     cell: (info) => formatShare(info.getValue()),
+  }),
+  helper.accessor('market_cap_rank', {
+    id: 'market_cap_rank',
+    header: 'Rank',
+    cell: (info) => {
+      const v = info.getValue()
+      return v == null ? '—' : `#${v}`
+    },
+  }),
+  helper.accessor('market_cap', {
+    id: 'market_cap',
+    header: 'Mkt cap',
+    cell: (info) => formatUsd(info.getValue()),
   }),
   helper.accessor('rsi14_15m', {
     id: 'rsi14_15m',

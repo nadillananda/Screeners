@@ -22,6 +22,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use screeners_engine::{Engine, EngineConfig};
 use screeners_feeds::Venue;
+use screeners_feeds::info::{coingecko, fear_greed};
 use screeners_store::Store;
 use tokio::sync::mpsc;
 
@@ -84,6 +85,13 @@ async fn main() -> anyhow::Result<()> {
     let (events_tx, events_rx) = mpsc::channel(EVENT_BUFFER);
     for venue in &venues {
         tokio::spawn(venue.clone().run(cfg.spot.clone(), events_tx.clone()));
+    }
+    if let Some(cg) = &cfg.coingecko {
+        tracing::info!(key = cg.api_key.is_some(), "market cap from CoinGecko");
+        tokio::spawn(coingecko::run(cg.clone(), events_tx.clone()));
+    }
+    if let Some(url) = &cfg.fear_greed_url {
+        tokio::spawn(fear_greed::run(url.clone(), events_tx.clone()));
     }
     drop(events_tx);
     tokio::spawn(engine.run(events_rx));

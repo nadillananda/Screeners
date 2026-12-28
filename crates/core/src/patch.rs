@@ -102,6 +102,18 @@ pub struct RowPatch {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     #[ts(optional)]
     pub buy_share_24h: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub market_cap: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub market_cap_rank: Option<Option<u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub markets: Option<Option<u16>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[ts(optional)]
+    pub price_gap_pct: Option<Option<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub stale: Option<bool>,
@@ -132,6 +144,7 @@ impl RowPatch {
             price_decimals: Some(row.price_decimals),
             change_24h_pct: Some(row.change_24h_pct),
             quote_volume_24h: Some(row.quote_volume_24h),
+            markets: Some(row.markets),
             stale: Some(row.stale),
             updated_at: Some(row.updated_at),
             ..Self::default()
@@ -158,6 +171,9 @@ impl RowPatch {
         }
         if prev.stale != row.stale {
             patch.stale = Some(row.stale);
+        }
+        if prev.markets != row.markets {
+            patch.markets = Some(row.markets);
         }
         patch.metrics(Some(prev), row, fields);
         patch
@@ -189,6 +205,9 @@ impl RowPatch {
         metric!(ema200_1d_dist_pct, Ema200D1DistPct);
         metric!(buy_share_1h, BuyShare1h);
         metric!(buy_share_24h, BuyShare24h);
+        metric!(market_cap, MarketCap);
+        metric!(market_cap_rank, MarketCapRank);
+        metric!(price_gap_pct, PriceGapPct);
     }
 }
 
@@ -222,6 +241,10 @@ mod tests {
             ema200_1d_dist_pct: None,
             buy_share_1h: None,
             buy_share_24h: None,
+            market_cap: None,
+            market_cap_rank: None,
+            markets: None,
+            price_gap_pct: None,
             stale: false,
             updated_at: 1,
         }

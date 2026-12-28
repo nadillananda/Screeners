@@ -416,6 +416,12 @@ export const icons = {
       <path d="M12.5 4v12" />
     </Icon>
   ),
+  download: (
+    <Icon>
+      <path d="M10 3.5v9M6.2 9l3.8 3.8L13.8 9" />
+      <path d="M4 14.5v2h12v-2" />
+    </Icon>
+  ),
   more: (
     <Icon>
       {dot(4.5, 10)}

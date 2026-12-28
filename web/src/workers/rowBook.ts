@@ -27,6 +27,10 @@ const EMPTY: Omit<Row, 'id'> = {
   ema200_1d_dist_pct: null,
   buy_share_1h: null,
   buy_share_24h: null,
+  market_cap: null,
+  market_cap_rank: null,
+  markets: null,
+  price_gap_pct: null,
   stale: false,
   updated_at: 0,
 }

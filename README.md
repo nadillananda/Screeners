@@ -31,8 +31,11 @@ full chart with indicators and drawing tools. Everything updates live.
   with the live price
 - Presets (top gainers, top losers, volume spike, oversold, overbought), quick
   quote tabs, search with the `/` key, and custom filters
-- A summary strip with market breadth, 24h volume and an average-RSI gauge
-- A watchlist with stars, and share any screen as a link
+- Market cap and rank (CoinGecko), and one row per coin with the price gap
+  between its pairs
+- A summary strip with total market cap, BTC dominance, the Fear & Greed
+  Index, market breadth, 24h volume and an average-RSI gauge
+- A watchlist with stars, CSV download, and share any screen as a link
 - Columns in groups you can show at once, hide, drag into any order and
   resize; the layout travels with a shared link, and "Show more" reaches
   every pair
