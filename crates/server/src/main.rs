@@ -8,6 +8,7 @@ mod candles;
 mod config;
 mod email;
 mod error;
+mod metrics;
 mod net;
 mod outbound;
 mod outside;
@@ -156,6 +157,10 @@ async fn main() -> anyhow::Result<()> {
         .iter()
         .find(|(exchange, _)| *exchange == Exchange::Binance)
         .map(|(_, venue)| DepthHub::binance(&venue.ws_url));
+    if let Some(addr) = cfg.metrics_addr {
+        let exchanges = cfg.exchanges.iter().map(|(e, _)| *e).collect();
+        tokio::spawn(metrics::serve(addr, snapshots.clone(), futures.clone(), exchanges));
+    }
     let services = Services { store, charts, auth, alerts, push, mailer, depth, futures };
     let router = app::router(AppState::new(cfg, snapshots, services));
     let listener =

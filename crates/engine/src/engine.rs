@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use screeners_core::{
@@ -8,6 +9,8 @@ use screeners_core::{
 };
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior};
+
+use screeners_core::metrics::METRICS;
 
 use crate::state::{Outside, PairState};
 
@@ -92,6 +95,8 @@ pub struct Snapshot {
     /// between snapshots and only rebuilt when a listing arrives.
     pub pairs: Arc<HashMap<String, Pair>>,
     pub summary: MarketSummary,
+    /// When this snapshot was published, for the send-delay metric.
+    pub built_at: Option<std::time::Instant>,
 }
 
 pub struct Engine {
@@ -174,6 +179,11 @@ impl Engine {
             }
             MarketEvent::Ticker { pair_id, ticker } => {
                 if let Some(state) = self.pairs.get_mut(&pair_id) {
+                    // Exchanges that poll send no event time.
+                    if ticker.event_time > 0 {
+                        METRICS
+                            .set_feed_delay(state.pair.exchange, now_millis() - ticker.event_time);
+                    }
                     state.on_ticker(ticker);
                 }
             }
@@ -205,6 +215,9 @@ impl Engine {
             MarketEvent::Global(numbers) => self.global = Some(numbers),
             MarketEvent::FearGreed(index) => self.fear_greed = Some(index),
             MarketEvent::Status { exchange, connected } => {
+                if !connected && self.connected.contains(&exchange) {
+                    METRICS.feed_disconnected(exchange);
+                }
                 self.connected.retain(|e| *e != exchange);
                 if connected {
                     self.connected.push(exchange);
@@ -219,6 +232,7 @@ impl Engine {
         if !self.dirty {
             return;
         }
+        let started = std::time::Instant::now();
         let now = now_millis();
         let rows: Vec<Row> = self
             .pairs
@@ -256,7 +270,11 @@ impl Engine {
             coin_info: Arc::clone(&self.coin_info),
             connected: self.connected.clone(),
             pairs: Arc::clone(&self.directory),
+            built_at: Some(std::time::Instant::now()),
         };
+        METRICS.snapshot_build.observe(started.elapsed().as_secs_f64());
+        METRICS.snapshots.fetch_add(1, Ordering::Relaxed);
+        METRICS.snapshot_rows.store(snapshot.rows.len() as i64, Ordering::Relaxed);
         // `send_replace` never fails, even with no receivers.
         self.tx.send_replace(Arc::new(snapshot));
     }

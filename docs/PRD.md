@@ -455,7 +455,8 @@ the open chart, `resync_candles` after an upstream gap,
 `book { pair_id, book }` and `trades { pair_id, trades }` at most four
 times a second for the watched pair,
 `alert { alert }` for the signed-in user's alerts,
-`error { code, message }` and `pong`.
+`error { code, message }` and `pong { now }` (the server's clock in Unix
+milliseconds, which the client uses to measure delay from the exchange).
 
 Every message type is defined once in `screeners-core::protocol` and the
 TypeScript types are generated from it with `ts-rs`.

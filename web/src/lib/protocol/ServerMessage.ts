@@ -25,4 +25,4 @@ removed: Array<string>, } | { "type": "candle", pair_id: string, interval: Inter
 /**
  * Boxed: a row is much bigger than the other messages.
  */
-row: Row, } | { "type": "summary", summary: MarketSummary, } | { "type": "book", pair_id: string, book: OrderBook, } | { "type": "trades", pair_id: string, trades: Array<TradePrint>, } | { "type": "alert", alert: AlertEvent, } | { "type": "error", code: ErrorCode, message: string, } | { "type": "pong" };
+row: Row, } | { "type": "summary", summary: MarketSummary, } | { "type": "book", pair_id: string, book: OrderBook, } | { "type": "trades", pair_id: string, trades: Array<TradePrint>, } | { "type": "alert", alert: AlertEvent, } | { "type": "error", code: ErrorCode, message: string, } | { "type": "pong", now: number, };

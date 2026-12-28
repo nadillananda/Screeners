@@ -38,6 +38,12 @@ pub struct AlertOut {
     webhook_secret: Option<String>,
     webhook_paused: bool,
     webhook_error: Option<String>,
+    /// Pauses itself after the first check that finds something.
+    once: bool,
+    #[serde(with = "time::serde::rfc3339::option")]
+    ends_at: Option<OffsetDateTime>,
+    /// Why it is paused when the engine paused it: `fired` or `ended`.
+    paused_reason: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
 }
@@ -56,6 +62,9 @@ impl From<Alert> for AlertOut {
             webhook_url: a.webhook_url,
             webhook_secret: a.webhook_secret,
             webhook_error: a.webhook_error,
+            once: a.once,
+            ends_at: a.ends_at,
+            paused_reason: a.paused_reason,
             created_at: a.created_at,
         }
     }
@@ -106,6 +115,11 @@ pub struct CreateAlert {
     on_leave: bool,
     #[serde(default = "yes")]
     push: bool,
+    #[serde(default)]
+    once: bool,
+    /// RFC 3339; must be in the future and within a year.
+    #[serde(default)]
+    ends_at: Option<String>,
 }
 
 fn yes() -> bool {
@@ -129,6 +143,7 @@ pub async fn create(
     if !body.on_enter && !body.on_leave {
         return Err(ApiError::BadRequest("pick entering, leaving or both".into()));
     }
+    let ends_at = body.ends_at.as_deref().map(end_date).transpose()?;
     if store.alerts_for(user.id).await?.len() >= usize::try_from(MAX_ALERTS).unwrap_or(20) {
         return Err(ApiError::Conflict(format!("you can have up to {MAX_ALERTS} alerts")));
     }
@@ -137,12 +152,33 @@ pub async fn create(
         .upsert_alert(user.id, saved.id, body.on_enter, body.on_leave)
         .await?
         .ok_or_else(|| ApiError::Conflict(format!("you can have up to {MAX_ALERTS} alerts")))?;
-    if !body.push {
-        let patch = AlertPatch { push: Some(false), ..AlertPatch::default() };
+    if !body.push || body.once || ends_at.is_some() {
+        let patch = AlertPatch {
+            push: Some(body.push),
+            once: Some(body.once),
+            ends_at: Some(ends_at),
+            ..AlertPatch::default()
+        };
         alert = store.update_alert(user.id, alert.id, patch).await?.ok_or(ApiError::Internal)?;
     }
     alerts.reload();
     Ok((StatusCode::CREATED, Json(alert.into())))
+}
+
+/// Reads an end date: RFC 3339, in the future, at most a year away.
+fn end_date(s: &str) -> Result<OffsetDateTime, ApiError> {
+    let at =
+        OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).map_err(|_| {
+            ApiError::BadRequest("ends_at must be a date and time like 2027-01-31T18:00:00Z".into())
+        })?;
+    let now = OffsetDateTime::now_utc();
+    if at <= now {
+        return Err(ApiError::BadRequest("the end date has passed; pick a later one".into()));
+    }
+    if at > now + time::Duration::days(366) {
+        return Err(ApiError::BadRequest("the end date can be at most a year away".into()));
+    }
+    Ok(at)
 }
 
 /// `Some(None)` for an explicit `null`, `None` when the field is absent.
@@ -164,6 +200,10 @@ pub struct UpdateAlert {
     /// A URL sets the webhook (with a new secret); `null` or "" removes it.
     #[serde(default, deserialize_with = "present")]
     webhook_url: Option<Option<String>>,
+    once: Option<bool>,
+    /// RFC 3339 sets it; `null` removes it.
+    #[serde(default, deserialize_with = "present")]
+    ends_at: Option<Option<String>>,
 }
 
 pub async fn update(
@@ -188,12 +228,28 @@ pub async fn update(
             Some(Some((url.to_string(), random_token()?)))
         }
     };
+    let ends_at = match body.ends_at {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(s)) if s.trim().is_empty() => Some(None),
+        Some(Some(s)) => Some(Some(end_date(s.trim())?)),
+    };
+    // Turning on an alert whose end date has passed would pause it again
+    // at once, so ask for a new date instead.
+    let ends = ends_at.unwrap_or(current.ends_at);
+    if body.active == Some(true) && ends.is_some_and(|e| e <= OffsetDateTime::now_utc()) {
+        return Err(ApiError::BadRequest(
+            "this alert's end date has passed; pick a later one or remove it".into(),
+        ));
+    }
     let patch = AlertPatch {
         on_enter: body.on_enter,
         on_leave: body.on_leave,
         active: body.active,
         push: body.push,
         webhook,
+        once: body.once,
+        ends_at,
     };
     let alert = store.update_alert(user.id, id, patch).await?.ok_or(ApiError::NotFound)?;
     alerts.reload();

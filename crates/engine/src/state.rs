@@ -127,7 +127,7 @@ pub(crate) struct Outside {
 }
 
 pub(crate) struct PairState {
-    pair: Pair,
+    pub(crate) pair: Pair,
     id: String,
     ticker: Option<Ticker>,
     /// The table timeframe.

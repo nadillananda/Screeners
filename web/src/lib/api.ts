@@ -53,6 +53,12 @@ export interface AlertInfo {
   webhook_secret: string | null
   webhook_paused: boolean
   webhook_error: string | null
+  /** Pauses itself after the first check that finds something. */
+  once: boolean
+  /** Switches off at this time (RFC 3339). */
+  ends_at: string | null
+  /** Why the server paused it. */
+  paused_reason: 'fired' | 'ended' | null
   created_at: string
 }
 
@@ -243,6 +249,8 @@ export const alertsApi = {
     on_enter: boolean
     on_leave: boolean
     push?: boolean
+    once?: boolean
+    ends_at?: string | null
   }) => request<AlertInfo>('POST', '/api/v1/me/alerts', body),
   update: (
     id: string,
@@ -252,6 +260,8 @@ export const alertsApi = {
       active?: boolean
       push?: boolean
       webhook_url?: string | null
+      once?: boolean
+      ends_at?: string | null
     },
   ) => request<AlertInfo>('PATCH', `/api/v1/me/alerts/${enc(id)}`, patch),
   remove: (id: string) => request<void>('DELETE', `/api/v1/me/alerts/${enc(id)}`),

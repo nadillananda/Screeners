@@ -140,6 +140,20 @@
   font-weight: 600;
 }
 
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  font-size: var(--text-sm);
+}
+
+.options label {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
 .checks {
   display: flex;
   flex-wrap: wrap;

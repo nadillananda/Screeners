@@ -82,6 +82,12 @@ server ──► engine ──► core
    coin's funding and open interest to the engine the same way. It also
    publishes a board for the Futures page through its own `watch` channel,
    and stores open interest every 5 minutes for the 24h change and history.
+   The engine counts what operators need to watch (snapshot build time,
+   feed disconnects, how far behind each feed's last event is) in plain
+   atomic counters in `screeners-core::metrics`. The server adds client
+   counts, bytes sent and its own share of the delay, and serves them as
+   Prometheus text on `METRICS_ADDR` (port 9100 in Compose, bound to
+   127.0.0.1 and never routed by Caddy).
 3. **Server.** Each WebSocket client gets its own task holding a
    `ScreenView`. When a new snapshot arrives, the view filters, sorts and
    limits the rows for that client's screen, compares them with what the

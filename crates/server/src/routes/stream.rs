@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -17,6 +18,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use screeners_core::metrics::METRICS;
 use screeners_core::{
     CandleStream, ClientMessage, ErrorCode, Exchange, MAX_CANDLE_STREAMS, MarketSummary, OrderBook,
     ServerMessage, TradePrint,
@@ -195,7 +197,9 @@ impl Session {
     async fn on_client(&mut self, parsed: Option<ClientMessage>) -> Vec<ServerMessage> {
         match parsed {
             None => vec![error(ErrorCode::BadMessage, "could not parse message")],
-            Some(ClientMessage::Ping) => vec![ServerMessage::Pong],
+            Some(ClientMessage::Ping) => vec![ServerMessage::Pong {
+                now: time::OffsetDateTime::now_utc().unix_timestamp_nanos() as i64 / 1_000_000,
+            }],
             Some(ClientMessage::Unsubscribe) => {
                 self.view = None;
                 vec![]
@@ -320,6 +324,22 @@ impl Session {
     }
 }
 
+/// Counts open sockets for the metrics while it lives.
+struct ClientCount;
+
+impl ClientCount {
+    fn new() -> Self {
+        METRICS.ws_clients.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for ClientCount {
+    fn drop(&mut self) {
+        METRICS.ws_clients.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 async fn run(mut socket: WebSocket, mut session: Session, _guard: ConnGuard) {
     // Reply in JSON if the client speaks JSON (debug builds only).
     let mut json = false;
@@ -331,13 +351,20 @@ async fn run(mut socket: WebSocket, mut session: Session, _guard: ConnGuard) {
 
     let first = session.snapshots.borrow().clone();
     let mut outgoing: Vec<ServerMessage> = session.summary(&first, true).into_iter().collect();
+    let _counted = ClientCount::new();
+    // Set when `outgoing` was built from a snapshot, for the send-delay metric.
+    let mut built_at: Option<std::time::Instant> = None;
 
     loop {
         for msg in outgoing.drain(..) {
             let Some(frame) = encode(&msg, json) else { continue };
+            METRICS.sent(frame_len(&frame));
             if socket.send(frame).await.is_err() {
                 return;
             }
+        }
+        if let Some(at) = built_at.take() {
+            METRICS.send_delay.observe(at.elapsed().as_secs_f64());
         }
 
         tokio::select! {
@@ -369,6 +396,9 @@ async fn run(mut socket: WebSocket, mut session: Session, _guard: ConnGuard) {
                 if changed.is_err() { break }
                 let snap = session.snapshots.borrow_and_update().clone();
                 outgoing = session.on_snapshot(&snap);
+                if !outgoing.is_empty() {
+                    built_at = snap.built_at;
+                }
             }
             (index, event) = next_candle(&mut session.open) => match event {
                 Ok(event) => outgoing = session.on_candle(index, event).into_iter().collect(),
@@ -434,6 +464,14 @@ async fn next_candle(open: &mut [Chart]) -> (usize, Result<HubEvent, RecvError>)
 
 fn error(code: ErrorCode, message: &str) -> ServerMessage {
     ServerMessage::Error { code, message: message.to_string() }
+}
+
+fn frame_len(frame: &Message) -> usize {
+    match frame {
+        Message::Binary(b) => b.len(),
+        Message::Text(t) => t.len(),
+        _ => 0,
+    }
 }
 
 fn encode(msg: &ServerMessage, json: bool) -> Option<Message> {

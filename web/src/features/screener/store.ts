@@ -7,6 +7,7 @@ import type { MarketSummary } from '../../lib/protocol/MarketSummary'
 import type { Row } from '../../lib/protocol/Row'
 import type { Screen } from '../../lib/protocol/Screen'
 import { load, save } from '../../lib/storage'
+import type { LatencyStats } from '../../workers/latency'
 import type { StreamStatus } from '../../workers/messages'
 import { ADDED_HIDDEN, ALL_COLUMN_IDS, LAYOUT_VERSION } from './columnMeta'
 import { DEFAULT_SCREEN, isField, MAX_CONDITIONS, MAX_ROWS } from './fields'
@@ -79,6 +80,8 @@ interface ScreenerState {
   /** When the live connection dropped, for the offline notice. */
   lostAt: number | null
   status: StreamStatus
+  /** Delay from the exchange to this screen, once measured. */
+  latency: LatencyStats | null
   error: string | null
   summary: MarketSummary | null
 
@@ -113,6 +116,7 @@ interface ScreenerState {
   setLayout: (layout: ColumnLayout) => void
   receiveRows: (rows: Row[], total: number) => void
   setStatus: (status: StreamStatus) => void
+  setLatency: (latency: LatencyStats) => void
   setError: (message: string | null) => void
   setSummary: (summary: MarketSummary) => void
 }
@@ -181,6 +185,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     fresh: false,
     lostAt: null,
     status: 'connecting',
+    latency: null,
     error: null,
     summary: null,
 
@@ -265,6 +270,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       update({ layout: clean, layoutOwned: true })
     },
     receiveRows: (rows, total) => set({ rows, total, loaded: true, fresh: true, lostAt: null }),
+    setLatency: (latency) => set({ latency }),
     setStatus: (status) =>
       set((s) =>
         status === 'live'

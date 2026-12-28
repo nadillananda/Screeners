@@ -8,11 +8,16 @@ import type { ClientMessage } from '../lib/protocol/ClientMessage'
 import type { Interval } from '../lib/protocol/Interval'
 import type { Screen } from '../lib/protocol/Screen'
 import type { ServerMessage } from '../lib/protocol/ServerMessage'
+import { Latency } from './latency'
 import type { FromWorker, ToWorker } from './messages'
 import { RowBook } from './rowBook'
 
 const FLUSH_MS = 250
 const PING_MS = 25_000
+const LATENCY_MS = 5_000
+const latency = new Latency()
+/** When the ping awaiting a pong went out; 0 when none is. */
+let pingAt = 0
 const BACKOFF_BASE_MS = 500
 const BACKOFF_MAX_MS = 30_000
 
@@ -48,6 +53,16 @@ function handle(msg: ServerMessage): void {
   switch (msg.type) {
     case 'snapshot':
     case 'delta':
+      if (msg.type === 'delta') {
+        const now = Date.now()
+        // Only changes to rows already shown: a row that just moved into
+        // view carries its last update time, which can be minutes old.
+        for (const r of msg.upserts) {
+          const had = book.updatedAt(r.id)
+          if (r.updated_at && had !== undefined && r.updated_at > had)
+            latency.observe(r.updated_at, now)
+        }
+      }
       if (book.apply(msg)) dirty = true
       break
     case 'error':
@@ -81,6 +96,8 @@ function handle(msg: ServerMessage): void {
       post({ kind: 'trades', pairId: msg.pair_id, trades: msg.trades })
       break
     case 'pong':
+      if (pingAt) latency.pong(pingAt, Date.now(), msg.now)
+      pingAt = 0
       break
   }
 }
@@ -95,6 +112,8 @@ function connect(): void {
   ws.onopen = () => {
     attempt = 0
     post({ kind: 'status', status: 'live' })
+    // A few quick pings give a clock offset soon after connecting.
+    for (const ms of [0, 1500, 4000]) setTimeout(ping, ms)
     if (screen) send({ type: 'subscribe', screen })
     if (watches.length > 0) sendWatches()
     if (depth) send(depth)
@@ -167,4 +186,14 @@ setInterval(() => {
   post({ kind: 'rows', seq: book.seq, total: book.total, rows: book.ordered() })
 }, FLUSH_MS)
 
-setInterval(() => send({ type: 'ping' }), PING_MS)
+function ping(): void {
+  pingAt = Date.now()
+  send({ type: 'ping' })
+}
+
+setInterval(ping, PING_MS)
+
+setInterval(() => {
+  const stats = latency.stats()
+  if (stats) post({ kind: 'latency', stats })
+}, LATENCY_MS)

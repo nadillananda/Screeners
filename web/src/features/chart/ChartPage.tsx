@@ -223,8 +223,13 @@ export function ChartPage({ pairId, tf }: Props) {
       columns: [],
     }
     try {
-      await useAlertsStore.getState().create({ name, screen, onEnter: true, onLeave: false })
-      showToast(`Alert set: ${name}. It shows in the bell, and as a push if that is on.`)
+      // A price level is usually a one-off, so it pauses after firing.
+      await useAlertsStore
+        .getState()
+        .create({ name, screen, onEnter: true, onLeave: false, once: true })
+      showToast(
+        `Alert set: ${name}. It fires once, then pauses; change that in the bell. It also pushes if push is on.`,
+      )
     } catch (err) {
       showToast((err as Error).message)
     }

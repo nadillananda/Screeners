@@ -8,6 +8,7 @@ pub mod coins;
 pub mod futures;
 pub mod indicators;
 pub mod market;
+pub mod metrics;
 pub mod patch;
 pub mod protocol;
 pub mod screen;

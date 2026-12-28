@@ -79,6 +79,11 @@ export class RowBook {
     }
   }
 
+  /** The row's last update time, if the client holds it. */
+  updatedAt(id: string): number | undefined {
+    return this.rows.get(id)?.updated_at
+  }
+
   ordered(): Row[] {
     const out: Row[] = []
     for (const id of this.order) {
